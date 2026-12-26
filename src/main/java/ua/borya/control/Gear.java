@@ -113,10 +113,10 @@ final class Gear {
         return true;
     }
 
-    static void holdMelee(MinecraftClient client) {
+    static void holdMelee(MinecraftClient client, boolean axeFirst) {
         hold(client, best(client.player, stack -> {
-            if (stack.isIn(ItemTags.SWORDS)) return 100 + attribute(stack, EntityAttributes.ATTACK_DAMAGE);
-            if (stack.getItem() instanceof AxeItem) return 50 + attribute(stack, EntityAttributes.ATTACK_DAMAGE);
+            if (stack.isIn(ItemTags.SWORDS)) return (axeFirst ? 50 : 100) + attribute(stack, EntityAttributes.ATTACK_DAMAGE);
+            if (stack.getItem() instanceof AxeItem) return (axeFirst ? 100 : 50) + attribute(stack, EntityAttributes.ATTACK_DAMAGE);
             return 0;
         }));
     }

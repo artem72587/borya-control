@@ -49,6 +49,12 @@ final class ActionsScreen extends Screen {
             clearAndInit();
         });
 
+        button("Зброя: " + (config.weapon.equals("sword") ? "меч" : config.weapon.equals("axe") ? "сокира" : "авто"),
+                left + 210, 82, 100, () -> {
+            config.weapon = config.weapon.equals("auto") ? "sword" : config.weapon.equals("sword") ? "axe" : "auto";
+            save();
+            clearAndInit();
+        });
         clan = field(clan, left + 105, 82 + 68, 100, config.clanTag, "тег клану");
         button("Зберегти клан", left + 210, 150, 100, () -> {
             save();

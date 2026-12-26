@@ -49,6 +49,9 @@ final class BotBrain {
     private long lootUntil;
     private boolean returning;
     private boolean backing;
+    private boolean driving;
+    private boolean drove;
+    private Boolean terrain;
     private Vec3d zone;
     private double zoneRadius;
     private boolean paused;
@@ -105,6 +108,7 @@ final class BotBrain {
         config.sellSlots = message.get("sellSlots").getAsString();
         config.autoSell = message.get("autoSell").getAsBoolean();
         config.clanTag = message.get("clanTag").getAsString();
+        config.weapon = message.get("weapon").getAsString();
         if (type.equals("team")) return "";
         if (type.equals("focus")) {
             stop();
@@ -209,6 +213,7 @@ final class BotBrain {
             }
             case "raw" -> {
                 stop();
+                terrain(changesBlocks(arg));
                 String error = BaritoneBridge.execute(arg);
                 if (error.isEmpty()) {
                     task = arg;
@@ -232,6 +237,7 @@ final class BotBrain {
 
     private String run(String command, String newTask) {
         stop();
+        terrain(changesBlocks(command));
         String error = BaritoneBridge.execute(command);
         if (!error.isEmpty()) return error;
         task = newTask;
@@ -265,7 +271,92 @@ final class BotBrain {
                 && !(entity instanceof EndermanEntity) && !(entity instanceof ZombifiedPiglinEntity);
     }
 
+    private static boolean changesBlocks(String command) {
+        return command.replaceFirst("^#", "").strip().matches("(?i)(mine|tunnel|build|farm|sel|litematica)\\b.*");
+    }
+
+    private void terrain(boolean allow) {
+        if (terrain != null && terrain == allow) return;
+        if (!BaritoneBridge.execute("allowBreak " + allow).isEmpty()) return;
+        BaritoneBridge.execute("allowPlace " + allow);
+        BaritoneBridge.execute("allowParkour true");
+        BaritoneBridge.execute("allowSprint true");
+        terrain = allow;
+    }
+
     void tick(MinecraftClient client) {
+        drove = false;
+        think(client);
+        if (!drove && driving) halt(client);
+    }
+
+    private void halt(MinecraftClient client) {
+        driving = false;
+        if (client.options == null) return;
+        client.options.forwardKey.setPressed(false);
+        client.options.jumpKey.setPressed(false);
+        client.options.sprintKey.setPressed(false);
+    }
+
+    /**
+     * Біжить прямо до видимої цілі без прокладання шляху, перестрибує блоки та ями.
+     * @return false, якщо напряму не пройти (тоді працює Baritone)
+     */
+    private boolean drive(MinecraftClient client, ClientPlayerEntity self, Entity to, double stopAt) {
+        double dx = to.getX() - self.getX();
+        double dz = to.getZ() - self.getZ();
+        double flat = Math.sqrt(dx * dx + dz * dz);
+        if (flat > 24 || flat < 0.1 || Math.abs(to.getY() - self.getY()) > 1.6
+                || !(to instanceof LivingEntity living && self.canSee(living))) return false;
+        if (flat <= stopAt) return true;
+        boolean jump = self.isTouchingWater() || self.horizontalCollision && self.isOnGround();
+        if (self.isOnGround()) {
+            if (lavaAt(client, self, dx / flat, dz / flat, 1)) return false;
+            if (!floorAt(client, self, dx / flat, dz / flat, 1)) {
+                boolean landing = false;
+                for (int ahead = 2; ahead <= 3; ahead++) landing |= floorAt(client, self, dx / flat, dz / flat, ahead);
+                if (!landing) return false;
+                jump = true;
+            }
+        }
+        if (!lastPath.isEmpty()) {
+            BaritoneBridge.execute("stop");
+            lastPath = "";
+        }
+        self.setYaw((float) Math.toDegrees(Math.atan2(-dx, dz)));
+        client.options.forwardKey.setPressed(true);
+        client.options.sprintKey.setPressed(true);
+        client.options.jumpKey.setPressed(jump);
+        self.setSprinting(true);
+        driving = true;
+        drove = true;
+        return true;
+    }
+
+    private static net.minecraft.util.math.BlockPos ahead(ClientPlayerEntity self, double x, double z, int length) {
+        return net.minecraft.util.math.BlockPos.ofFloored(self.getX() + x * length, self.getY() + 0.1,
+                self.getZ() + z * length);
+    }
+
+    private static boolean floorAt(MinecraftClient client, ClientPlayerEntity self, double x, double z, int length) {
+        var pos = ahead(self, x, z, length);
+        for (int down = 0; down <= 2; down++) {
+            var state = client.world.getBlockState(pos.down(down));
+            if (!state.getCollisionShape(client.world, pos.down(down)).isEmpty()
+                    || !state.getFluidState().isEmpty()) return true;
+        }
+        return false;
+    }
+
+    private static boolean lavaAt(MinecraftClient client, ClientPlayerEntity self, double x, double z, int length) {
+        var pos = ahead(self, x, z, length);
+        for (int down = 0; down <= 2; down++) {
+            if (client.world.getFluidState(pos.down(down)).isOf(net.minecraft.fluid.Fluids.LAVA)) return true;
+        }
+        return false;
+    }
+
+    private void think(MinecraftClient client) {
         ClientPlayerEntity self = client.player;
         if (self == null || client.world == null || client.interactionManager == null) return;
         if (manual) return;
@@ -370,7 +461,10 @@ final class BotBrain {
             release(client);
             BaritoneBridge.execute("stop");
             lastPath = "";
-            if (!resumeCommand.isEmpty()) BaritoneBridge.execute(resumeCommand);
+            if (!resumeCommand.isEmpty()) {
+                terrain(changesBlocks(resumeCommand));
+                BaritoneBridge.execute(resumeCommand);
+            }
         }
         if (afterKill(client, self)) return;
         idle(client, self);
@@ -432,16 +526,27 @@ final class BotBrain {
             int drink = Gear.healingPotion(self, false);
             if (drink >= 0 && tick - potionAt >= 40) return start(client, self, drink);
         }
-        if (boss && !self.hasStatusEffect(StatusEffects.STRENGTH)) {
-            int splash = Gear.potion(self, StatusEffects.STRENGTH, true);
-            if (splash >= 0 && tick - potionAt >= 40 && throwAtFeet(client, self, splash)) return true;
-            int drink = Gear.potion(self, StatusEffects.STRENGTH, false);
-            if (drink >= 0) return start(client, self, drink);
+        if (self.isOnFire() && !self.hasStatusEffect(StatusEffects.FIRE_RESISTANCE)
+                && buff(client, self, StatusEffects.FIRE_RESISTANCE)) return true;
+        boolean serious = lastVictim != null && lastVictim.isAlive()
+                && (boss || lastVictim instanceof AbstractClientPlayerEntity);
+        if (serious) {
+            if (!self.hasStatusEffect(StatusEffects.STRENGTH) && buff(client, self, StatusEffects.STRENGTH)) return true;
+            if (!self.hasStatusEffect(StatusEffects.SPEED) && buff(client, self, StatusEffects.SPEED)) return true;
         }
         if ((food <= 14 || health < 16 && food < 20) && Gear.holdFood(client, false)) {
             return start(client, self, self.getInventory().getSelectedSlot());
         }
         return false;
+    }
+
+    private boolean buff(MinecraftClient client, ClientPlayerEntity self,
+                         net.minecraft.registry.entry.RegistryEntry<net.minecraft.entity.effect.StatusEffect> effect) {
+        if (tick - potionAt < 40) return false;
+        int splash = Gear.potion(self, effect, true);
+        if (splash >= 0 && throwAtFeet(client, self, splash)) return true;
+        int drink = Gear.potion(self, effect, false);
+        return drink >= 0 && start(client, self, drink);
     }
 
     private boolean throwAtFeet(MinecraftClient client, ClientPlayerEntity self, int index) {
@@ -568,7 +673,8 @@ final class BotBrain {
         }
         ItemStack main = self.getMainHandStack();
         if (main.isOf(Items.BOW) || main.isOf(Items.CROSSBOW)) release(client);
-        Gear.holdMelee(client);
+        boolean axe = config.weapon.equals("axe") || config.weapon.equals("auto") && victim.isBlocking();
+        Gear.holdMelee(client, axe);
 
         boolean ready = self.getAttackCooldownProgress(0.0f) >= 1.0f;
         if (inReach(self, victim) && visible) {
@@ -596,7 +702,9 @@ final class BotBrain {
             }
             return;
         }
-        path("goto " + victim.getBlockX() + " " + victim.getBlockY() + " " + victim.getBlockZ());
+        if (!drive(client, self, victim, 2.0)) {
+            path("goto " + victim.getBlockX() + " " + victim.getBlockY() + " " + victim.getBlockZ());
+        }
         // здалеку стрілець - прикриваємося щитом і підходимо
         if (shooter != null && self.distanceTo(shooter) > 4) {
             look(self, shooter.getEyePos());
@@ -615,7 +723,7 @@ final class BotBrain {
         if (self.isUsingItem()) release(client);
         flee(self, nearest.getEntityPos(), 16);
         // відбиваємося на ходу
-        Gear.holdMelee(client);
+        Gear.holdMelee(client, config.weapon.equals("axe"));
         if (inReach(self, nearest) && self.getAttackCooldownProgress(0.0f) >= 1.0f) {
             look(self, nearest.getBoundingBox().getCenter());
             client.interactionManager.attackEntity(self, nearest);
@@ -632,7 +740,8 @@ final class BotBrain {
 
     /** Не частіше разу на секунду, щоб Baritone встигав прокласти шлях. */
     private void path(String command) {
-        if (!lastPath.isEmpty() && (tick - pathAt < 20 || command.equals(lastPath) && tick - pathAt < 100)) return;
+        if (!lastPath.isEmpty() && (tick - pathAt < 10 || command.equals(lastPath) && tick - pathAt < 40)) return;
+        terrain(false);
         BaritoneBridge.execute(command);
         lastPath = command;
         pathAt = tick;
@@ -662,7 +771,7 @@ final class BotBrain {
         if (combat == Combat.PROTECT || combat == Combat.ATTACK) {
             AbstractClientPlayerEntity player = findPlayer(client, target);
             if (player == null) path("follow player " + target);
-            else if (self.distanceTo(player) > 4) {
+            else if (self.distanceTo(player) > 4 && !drive(client, self, player, 3.0)) {
                 path("goto " + player.getBlockX() + " " + player.getBlockY() + " " + player.getBlockZ());
             }
         } else if (combat == Combat.ZONE && self.getEntityPos().distanceTo(zone) > Math.min(zoneRadius, 4)) {
