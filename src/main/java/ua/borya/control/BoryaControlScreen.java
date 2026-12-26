@@ -42,6 +42,9 @@ public final class BoryaControlScreen extends Screen {
             BoryaControlClient.restart();
         });
 
+        button("Боти та вибір", left, 33, 200, () -> client.setScreen(new BotListScreen(this)));
+        button("Взяти контроль", right, 33, 200, BoryaControlClient::takeControl);
+
         // Ліва колонка: гравці
         for (int i = 0; i < ROWS; i++) {
             int row = i;
@@ -173,15 +176,18 @@ public final class BoryaControlScreen extends Screen {
             return config.mode == Config.Mode.CONTROLLER ? "Чекаю на бота..." : "Підключаюся...";
         }
         if (config.mode == Config.Mode.BOT) return "Підключено до CONTROLLER";
-        boolean fresh = System.currentTimeMillis() - BoryaControlClient.botStatusAt < 3000;
-        return fresh && !BoryaControlClient.botStatus.isEmpty() ? BoryaControlClient.botStatus : "Бот не відповідає";
+        BoryaControlClient.dropStale();
+        String who = BoryaControlClient.selected;
+        BoryaControlClient.BotInfo bot = BoryaControlClient.bots.get(who);
+        if (who.isEmpty()) return "Ботів онлайн: " + BoryaControlClient.bots.size() + " | команди всім";
+        return bot == null ? who + " не відповідає" : who + " | HP " + bot.hp() + " | " + bot.task();
     }
 
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         super.render(context, mouseX, mouseY, delta);
         context.drawCenteredTextWithShadow(textRenderer, title, width / 2, 4, 0xFFFFFF);
-        context.drawCenteredTextWithShadow(textRenderer, connectionStatus(), width / 2, 36, 0x55FF55);
+        context.drawCenteredTextWithShadow(textRenderer, connectionStatus(), width / 2, 226, 0x55FF55);
         context.drawCenteredTextWithShadow(textRenderer, BoryaControlClient.lastMessage, width / 2, 212, 0xFFFF55);
     }
 

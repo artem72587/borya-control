@@ -50,6 +50,14 @@ final class BotBrain {
         for (JsonElement name : message.getAsJsonArray("team")) config.teammates.add(name.getAsString());
 
         if (type.equals("team")) return "";
+        if (type.equals("focus")) {
+            stop();
+            long window = client.getWindow().getHandle();
+            org.lwjgl.glfw.GLFW.glfwIconifyWindow(window);
+            org.lwjgl.glfw.GLFW.glfwRestoreWindow(window);
+            org.lwjgl.glfw.GLFW.glfwFocusWindow(window);
+            return "Вікно " + client.getSession().getUsername() + " відкрито";
+        }
         if (type.equals("stop")) {
             stop();
             return "Зупинено";

@@ -20,8 +20,24 @@ public final class BoryaControlClient implements ClientModInitializer {
 
     static Config config;
     static Link link;
-    static String botStatus = "";
-    static long botStatusAt;
+    /** нік бота -> останній статус */
+    static final java.util.Map<String, BotInfo> bots = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+    /** кому йдуть команди; порожньо = всім */
+    static String selected = "";
+
+    record BotInfo(String hp, String task, long at) {}
+
+    static void dropStale() {
+        bots.values().removeIf(bot -> System.currentTimeMillis() - bot.at() > 5000);
+    }
+
+    static void takeControl() {
+        if (selected.isEmpty() || !bots.containsKey(selected)) {
+            lastMessage = "Спершу виберіть одного бота";
+            return;
+        }
+        send("focus", "");
+    }
     static String lastMessage = "";
 
     private static Path configFile;
@@ -65,8 +81,8 @@ public final class BoryaControlClient implements ClientModInitializer {
         boolean wasActive = link != null && brain.isBusy();
         closeLink();
         if (wasActive) brain.stop();
-        botStatus = "";
-        botStatusAt = 0;
+        bots.clear();
+        selected = "";
         lastMessage = "";
         if (config.mode == Config.Mode.OFF) return;
 
@@ -80,7 +96,7 @@ public final class BoryaControlClient implements ClientModInitializer {
             current[0] = Link.server(config.host, config.port,
                     line -> onClientThread.accept(() -> receive(line)),
                     () -> onClientThread.accept(() -> send("team", "")),
-                    () -> onClientThread.accept(() -> botStatus = ""));
+                    () -> {});
         } else {
             current[0] = Link.client(config.host, config.port,
                     line -> onClientThread.accept(() -> receive(line)),
@@ -101,7 +117,11 @@ public final class BoryaControlClient implements ClientModInitializer {
         message.addProperty("type", type);
         message.addProperty("arg", argument);
         message.addProperty("owner", client.getSession().getUsername());
-        message.add("team", GSON.toJsonTree(config.teammates));
+        dropStale();
+        message.addProperty("to", type.equals("team") ? "" : selected);
+        java.util.Set<String> friends = new java.util.LinkedHashSet<>(config.teammates);
+        friends.addAll(bots.keySet());
+        message.add("team", GSON.toJsonTree(friends));
         link.send(GSON.toJson(message));
         if (!type.equals("team")) lastMessage = "Надіслано: " + type + " " + argument;
     }
@@ -111,6 +131,9 @@ public final class BoryaControlClient implements ClientModInitializer {
             JsonObject message = JsonParser.parseString(line).getAsJsonObject();
             String type = message.get("type").getAsString();
             if (config.mode == Config.Mode.BOT) {
+                String to = message.get("to").getAsString();
+                String self = MinecraftClient.getInstance().getSession().getUsername();
+                if (!to.isEmpty() && !to.equalsIgnoreCase(self)) return;
                 String result = brain.handle(MinecraftClient.getInstance(), message);
                 if (!result.isEmpty()) {
                     JsonObject reply = new JsonObject();
@@ -120,10 +143,8 @@ public final class BoryaControlClient implements ClientModInitializer {
                     lastMessage = result;
                 }
             } else if (type.equals("status")) {
-                botStatus = message.get("name").getAsString()
-                        + " | HP " + message.get("hp").getAsString()
-                        + " | " + message.get("task").getAsString();
-                botStatusAt = System.currentTimeMillis();
+                bots.put(message.get("name").getAsString(), new BotInfo(message.get("hp").getAsString(),
+                        message.get("task").getAsString(), System.currentTimeMillis()));
             } else if (type.equals("result")) {
                 lastMessage = message.get("text").getAsString();
             }

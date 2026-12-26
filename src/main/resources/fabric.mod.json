@@ -1,17 +1,13 @@
 {
   "schemaVersion": 1,
   "id": "borya_control",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "name": "Borya Control",
   "description": "Керування другим клієнтом через Baritone",
-  "environment": "*",
+  "environment": "client",
   "entrypoints": {
-    "main": [
-      "ua.borya.control.army.Army"
-    ],
     "client": [
-      "ua.borya.control.BoryaControlClient",
-      "ua.borya.control.army.ArmyClient"
+      "ua.borya.control.BoryaControlClient"
     ]
   },
   "depends": {
@@ -21,7 +17,6 @@
     "fabric-api": "*"
   },
   "suggests": {
-    "baritone": "*",
-    "carpet": "*"
+    "baritone": "*"
   }
 }
