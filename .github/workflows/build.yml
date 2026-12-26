@@ -12,6 +12,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.2.1'
+      - name: resolve yarn
+        run: |
+          Y=$(curl -fsS https://meta.fabricmc.net/v2/versions/yarn/1.21.11 | jq -r '.[0].version')
+          echo "YARN=$Y"
+          sed -i "s/1\.21\.11+build\.[0-9+]*/$Y/" build.gradle
       - run: gradle build --stacktrace
       - uses: actions/upload-artifact@v4
         with:
