@@ -36,7 +36,9 @@ import java.util.function.Predicate;
 
 /** Мирні заняття бота: підбір речей, риболовля, продаж, лут скринь, крафт. */
 final class Chores {
-    enum Kind { COLLECT, FISH, SELL, LOOT, CRAFT }
+    enum Kind { COLLECT, FISH, SELL, LOOT, CRAFT, MACRO }
+
+    Macro macro;
 
     private final Config config;
     private final Consumer<String> path;
@@ -83,6 +85,7 @@ final class Chores {
         timer = 0;
         block = null;
         phase = kind;
+        if (macro != null) macro.reset();
     }
 
     private void finish(MinecraftClient client, String text) {
@@ -105,6 +108,11 @@ final class Chores {
             case SELL -> sell(client);
             case LOOT -> loot(client);
             case CRAFT -> craft(client);
+            case MACRO -> {
+                if (macro.tick(client)) {
+                    done = true;
+                }
+            }
         }
     }
 

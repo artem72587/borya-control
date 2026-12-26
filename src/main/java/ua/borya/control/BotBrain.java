@@ -169,6 +169,15 @@ final class BotBrain {
             return "Тут приват, не копаю";
         }
         String result = switch (type) {
+            case "macro" -> {
+                List<String> lines = new ArrayList<>(List.of(arg.split("\n")));
+                boolean loop = lines.remove(0).equals("loop");
+                if (lines.isEmpty()) yield "Задача порожня";
+                String started = startChore(Chores.Kind.MACRO, "виконує задачу");
+                chore.macro = new Macro(lines, loop, config, this::path, this::digOne,
+                        text -> announce(client, "work", text));
+                yield started;
+            }
             case "tpa" -> {
                 String who = arg.isEmpty() ? owner : arg;
                 tpa(client, who);
@@ -341,6 +350,8 @@ final class BotBrain {
         driving = false;
         if (client.options == null) return;
         client.options.forwardKey.setPressed(false);
+        client.options.leftKey.setPressed(false);
+        client.options.rightKey.setPressed(false);
         client.options.jumpKey.setPressed(false);
         client.options.sprintKey.setPressed(false);
     }
@@ -570,6 +581,31 @@ final class BotBrain {
         target = sender;
         task = "захищає " + sender;
         if (come || findPlayer(client, sender) == null) tpa(client, sender);
+    }
+
+    /** Один блок ламає Baritone: він сам вибирає інструмент і тримає копання. */
+    private void digOne(net.minecraft.util.math.BlockPos pos) {
+        terrain(true);
+        String at = pos.getX() + " " + pos.getY() + " " + pos.getZ();
+        BaritoneBridge.execute("sel clear");
+        BaritoneBridge.execute("sel 1 " + at);
+        BaritoneBridge.execute("sel 2 " + at);
+        BaritoneBridge.execute("sel cleararea");
+        lastPath = "";
+    }
+
+    /** Кружляємо навколо гравця, щоб по нас було важче влучити. */
+    private void strafe(MinecraftClient client, ClientPlayerEntity self, double distance) {
+        boolean left = (tick / 15 + self.getId()) % 2 == 0;
+        var forward = self.getRotationVec(1.0f).multiply(1, 0, 1).normalize();
+        double x = left ? forward.z : -forward.z;
+        double z = left ? -forward.x : forward.x;
+        if (!floorAt(client, self, x, z, 1) || lavaAt(client, self, x, z, 1)) left = !left;
+        client.options.leftKey.setPressed(left);
+        client.options.rightKey.setPressed(!left);
+        client.options.forwardKey.setPressed(distance > 2.6);
+        driving = true;
+        drove = true;
     }
 
     private void think(MinecraftClient client) {
@@ -945,8 +981,8 @@ final class BotBrain {
             }
             // по босу б'ємо в падінні: критичний удар
             if (boss && self.getVelocity().y > 0) ready = false;
-            if (self.isBlocking() || self.isUsingItem()) {
-                if (ready) release(client);
+            if (self.isUsingItem()) {
+                release(client);
                 return;
             }
             look(self, victim.getBoundingBox().getCenter());
@@ -954,16 +990,15 @@ final class BotBrain {
                 hits++;
                 client.interactionManager.attackEntity(self, victim);
                 self.swingHand(Hand.MAIN_HAND);
-            } else {
-                block(client, self);
             }
+            if (victim instanceof AbstractClientPlayerEntity) strafe(client, self, distance);
             return;
         }
         if (!drive(client, self, victim, 2.0)) {
             path("goto " + victim.getBlockX() + " " + victim.getBlockY() + " " + victim.getBlockZ());
         }
         // здалеку стрілець - прикриваємося щитом і підходимо
-        if (shooter != null && self.distanceTo(shooter) > 4) {
+        if (shooter != null && self.distanceTo(shooter) > 8) {
             look(self, shooter.getEyePos());
             block(client, self);
         } else if (self.isBlocking()) {

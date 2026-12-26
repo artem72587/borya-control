@@ -1,5 +1,7 @@
 {
   "key.category.borya_control.main": "Borya Control",
   "key.borya_control.open": "Меню Борі",
-  "key.borya_control.mark": "Позначити ціль"
+  "key.borya_control.mark": "Позначити ціль",
+  "key.borya_control.record": "Запис тіні-задачі",
+  "key.borya_control.corner": "Кут наброска"
 }

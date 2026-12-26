@@ -37,6 +37,11 @@ public final class Config {
     public boolean chatOrders = true;
     /** бот запам'ятовує власника між запусками */
     public String owner = "";
+    /** кроки тіні-задачі */
+    public java.util.List<String> macro = new java.util.ArrayList<>();
+    public boolean macroLoop = false;
+    /** набросок: "dx dy dz блок" */
+    public java.util.List<String> blueprint = new java.util.ArrayList<>();
     /** CONTROLLER: автоматично приймати тпа від ботів */
     public boolean autoAccept = true;
     public String acceptCommand = "tpaccept";
@@ -79,6 +84,8 @@ public final class Config {
         if (config.owner == null) config.owner = "";
         if (config.acceptCommand == null) config.acceptCommand = "tpaccept";
         if (config.schedule == null) config.schedule = new java.util.ArrayList<>();
+        if (config.macro == null) config.macro = new java.util.ArrayList<>();
+        if (config.blueprint == null) config.blueprint = new java.util.ArrayList<>();
         return config;
     }
 

@@ -170,7 +170,16 @@ public final class BoryaControlClient implements ClientModInitializer {
         KeyBinding markKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.borya_control.mark", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_G, CATEGORY));
 
+        KeyBinding recordKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.borya_control.record", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_K, CATEGORY));
+        KeyBinding cornerKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.borya_control.corner", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_J, CATEGORY));
+        Recorder.register();
+
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            while (recordKey.wasPressed()) Recorder.toggle();
+            while (cornerKey.wasPressed()) Recorder.corner();
+            Recorder.tick(client);
             while (markKey.wasPressed()) mark();
             while (open.wasPressed()) {
                 if (client.currentScreen == null) client.setScreen(new BoryaControlScreen());
