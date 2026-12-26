@@ -55,6 +55,8 @@ final class ActionsScreen extends Screen {
             save();
             clearAndInit();
         });
+        button("Тут приват", left + 210, 130, 100, BoryaControlClient::markClaim);
+        button("Зняти привати", left, 150, 100, BoryaControlClient::clearClaims);
         clan = field(clan, left + 105, 82 + 68, 100, config.clanTag, "тег клану");
         button("Зберегти клан", left + 210, 150, 100, () -> {
             save();

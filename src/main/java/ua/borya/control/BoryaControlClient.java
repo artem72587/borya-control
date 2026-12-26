@@ -63,6 +63,23 @@ public final class BoryaControlClient implements ClientModInitializer {
         send("zone", client.player.getX() + " " + client.player.getY() + " " + client.player.getZ() + " " + value);
     }
 
+    static void markClaim() {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.player == null) return;
+        config.noBreak.add((int) Math.floor(client.player.getX()) + " " + (int) Math.floor(client.player.getZ()) + " 24");
+        save();
+        send("team", "");
+        lastMessage = "Приват позначено: 24 блоки навколо вас";
+    }
+
+    static void clearClaims() {
+        config.noBreak.clear();
+        config.found.clear();
+        save();
+        send("clearClaims", "");
+        lastMessage = "Позначки приватів знято";
+    }
+
     static void takeControl() {
         if (selected.isEmpty() || !bots.containsKey(selected)) {
             lastMessage = "Спершу виберіть одного бота";
@@ -97,6 +114,11 @@ public final class BoryaControlClient implements ClientModInitializer {
             if (config.mode == Config.Mode.BOT) {
                 brain.tick(client);
                 if (++ticks % 10 == 0 && link != null) link.send(GSON.toJson(brain.status(client)));
+            }
+        });
+        net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.GAME.register((text, overlay) -> {
+            if (config.mode == Config.Mode.BOT && brain.serverMessage(MinecraftClient.getInstance(), text.getString())) {
+                save();
             }
         });
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> closeLink());
@@ -164,6 +186,7 @@ public final class BoryaControlClient implements ClientModInitializer {
         message.addProperty("autoSell", config.autoSell);
         message.addProperty("clanTag", config.clanTag);
         message.addProperty("weapon", config.weapon);
+        message.add("noBreak", GSON.toJsonTree(config.noBreak));
         link.send(GSON.toJson(message));
         if (!type.equals("team")) lastMessage = "Надіслано: " + type + " " + argument;
     }

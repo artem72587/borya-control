@@ -52,6 +52,7 @@ final class BotBrain {
     private boolean driving;
     private boolean drove;
     private Boolean terrain;
+    private long brokeAt = -10_000;
     private Vec3d zone;
     private double zoneRadius;
     private boolean paused;
@@ -109,6 +110,13 @@ final class BotBrain {
         config.autoSell = message.get("autoSell").getAsBoolean();
         config.clanTag = message.get("clanTag").getAsString();
         config.weapon = message.get("weapon").getAsString();
+        config.noBreak.clear();
+        for (JsonElement claim : message.getAsJsonArray("noBreak")) config.noBreak.add(claim.getAsString());
+        if (type.equals("clearClaims")) {
+            config.found.clear();
+            BoryaControlClient.save();
+            return "";
+        }
         if (type.equals("team")) return "";
         if (type.equals("focus")) {
             stop();
@@ -126,6 +134,11 @@ final class BotBrain {
         }
         if (client.player == null || client.world == null) return "Бот не у світі";
 
+        boolean digging = type.equals("mine") || type.equals("farm") || type.equals("tunnel")
+                || type.equals("build") || type.equals("raw") && changesBlocks(arg);
+        if (digging && config.isProtected(client.player.getX(), client.player.getZ())) {
+            return "Тут приват, не копаю";
+        }
         String result = switch (type) {
             case "collect" -> startChore(Chores.Kind.COLLECT, "підбирає речі");
             case "fish" -> startChore(Chores.Kind.FISH, "рибалить");
@@ -356,6 +369,16 @@ final class BotBrain {
         return false;
     }
 
+    /** Сервер відмовив у дії, поки бот копав: запам'ятовуємо приват і зупиняємось. */
+    boolean serverMessage(MinecraftClient client, String text) {
+        if (client.player == null || tick - brokeAt > 40 || !config.isDenial(text)) return false;
+        config.found.add((int) Math.floor(client.player.getX()) + " " + (int) Math.floor(client.player.getZ()) + " 12");
+        brokeAt = -10_000;
+        stop();
+        warn(client, "Тут приват, сервер не дає ламати. Зупиняюсь.");
+        return true;
+    }
+
     private void think(MinecraftClient client) {
         ClientPlayerEntity self = client.player;
         if (self == null || client.world == null || client.interactionManager == null) return;
@@ -381,6 +404,11 @@ final class BotBrain {
             return;
         }
         deadTicks = 0;
+        if (client.interactionManager.isBreakingBlock()) brokeAt = tick;
+        if (changesBlocks(resumeCommand) && config.isProtected(self.getX(), self.getZ())) {
+            stop();
+            warn(client, "Дійшов до привату, копання зупинено.");
+        }
 
         List<LivingEntity> threats = new ArrayList<>();
         for (Entity entity : client.world.getEntities()) {

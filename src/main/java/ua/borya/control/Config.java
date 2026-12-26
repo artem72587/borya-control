@@ -29,6 +29,14 @@ public final class Config {
     public String clanTag = "";
     /** auto, sword або axe */
     public String weapon = "auto";
+    /** привати, позначені вручну: "x z радіус" */
+    public Set<String> noBreak = new LinkedHashSet<>();
+    /** привати, які бот виявив сам за відмовою сервера */
+    public Set<String> found = new LinkedHashSet<>();
+    /** частини повідомлень сервера про заборону ламати */
+    public java.util.List<String> denyPhrases = new java.util.ArrayList<>(java.util.List.of(
+            "can't break", "cannot break", "can't place", "can't do that here", "protected",
+            "не можете", "не можешь", "нельзя", "не можна", "запривачен", "запривачено", "чужой приват", "чужий приват"));
     public Set<String> teammates = new LinkedHashSet<>();
 
     public static Config load(Path file) {
@@ -50,6 +58,9 @@ public final class Config {
         if (config.sellSlots == null) config.sellSlots = "";
         if (config.clanTag == null) config.clanTag = "";
         if (config.weapon == null) config.weapon = "auto";
+        if (config.noBreak == null) config.noBreak = new LinkedHashSet<>();
+        if (config.found == null) config.found = new LinkedHashSet<>();
+        if (config.denyPhrases == null) config.denyPhrases = new java.util.ArrayList<>();
         return config;
     }
 
@@ -60,6 +71,21 @@ public final class Config {
         } catch (IOException e) {
             System.err.println("[borya] не вдалося зберегти конфіг: " + e);
         }
+    }
+
+    public boolean isProtected(double x, double z) {
+        return java.util.stream.Stream.concat(noBreak.stream(), found.stream()).anyMatch(zone -> {
+            String[] p = zone.split(" ");
+            double dx = x - Double.parseDouble(p[0]);
+            double dz = z - Double.parseDouble(p[1]);
+            double r = Double.parseDouble(p[2]);
+            return dx * dx + dz * dz <= r * r;
+        });
+    }
+
+    public boolean isDenial(String message) {
+        String text = message.toLowerCase();
+        return denyPhrases.stream().anyMatch(phrase -> !phrase.isBlank() && text.contains(phrase.toLowerCase()));
     }
 
     public boolean isTeammate(String name) {
