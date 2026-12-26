@@ -53,6 +53,15 @@ final class BotBrain {
     private boolean drove;
     private Boolean terrain;
     private long brokeAt = -10_000;
+    private final java.util.Map<UUID, Long> foes = new java.util.HashMap<>();
+    private Vec3d rally;
+    private long rallyUntil;
+    private long stillUntil;
+    private long helpAt = -10_000;
+    private long chatAt = -10_000;
+    private boolean surrounded;
+    private boolean diedProtecting;
+    private int hits;
     private Vec3d zone;
     private double zoneRadius;
     private boolean paused;
@@ -100,6 +109,15 @@ final class BotBrain {
         String type = message.get("type").getAsString();
         String arg = message.get("arg").getAsString().strip();
         owner = message.get("owner").getAsString();
+        if (!owner.equals(config.owner)) {
+            config.owner = owner;
+            BoryaControlClient.save();
+        }
+        config.enemies.clear();
+        for (JsonElement name : message.getAsJsonArray("enemies")) config.enemies.add(name.getAsString());
+        config.autoDefend = message.get("autoDefend").getAsBoolean();
+        config.chatOrders = message.get("chatOrders").getAsBoolean();
+        config.clan.clear();
         config.teammates.clear();
         for (JsonElement name : message.getAsJsonArray("team")) config.teammates.add(name.getAsString());
 
@@ -127,8 +145,19 @@ final class BotBrain {
             org.lwjgl.glfw.GLFW.glfwFocusWindow(window);
             return "Вікно " + client.getSession().getUsername() + " відкрито";
         }
+        if (type.equals("assist")) {
+            if (manual || !config.autoDefend) return "";
+            String[] p = arg.split(" ");
+            foes.put(UUID.fromString(p[0]), tick + 600);
+            rally = new Vec3d(Double.parseDouble(p[1]), Double.parseDouble(p[2]), Double.parseDouble(p[3]));
+            rallyUntil = tick + 400;
+            return "";
+        }
         manual = false;
+        rally = null;
+        stillUntil = 0;
         if (type.equals("stop")) {
+            foes.clear();
             stop();
             return "Зупинено";
         }
@@ -140,6 +169,11 @@ final class BotBrain {
             return "Тут приват, не копаю";
         }
         String result = switch (type) {
+            case "tpa" -> {
+                String who = arg.isEmpty() ? owner : arg;
+                tpa(client, who);
+                yield "Прошу телепорт до " + who;
+            }
             case "collect" -> startChore(Chores.Kind.COLLECT, "підбирає речі");
             case "fish" -> startChore(Chores.Kind.FISH, "рибалить");
             case "sell" -> startChore(Chores.Kind.SELL, "продає");
@@ -324,10 +358,12 @@ final class BotBrain {
         if (flat <= stopAt) return true;
         boolean jump = self.isTouchingWater() || self.horizontalCollision && self.isOnGround();
         if (self.isOnGround()) {
-            if (lavaAt(client, self, dx / flat, dz / flat, 1)) return false;
-            if (!floorAt(client, self, dx / flat, dz / flat, 1)) {
+            if (lavaAt(client, self, dx / flat, dz / flat, 1) || !floorAt(client, self, dx / flat, dz / flat, 1)) {
                 boolean landing = false;
-                for (int ahead = 2; ahead <= 3; ahead++) landing |= floorAt(client, self, dx / flat, dz / flat, ahead);
+                for (int ahead = 2; ahead <= 4; ahead++) {
+                    landing |= floorAt(client, self, dx / flat, dz / flat, ahead)
+                            && !lavaAt(client, self, dx / flat, dz / flat, ahead);
+                }
                 if (!landing) return false;
                 jump = true;
             }
@@ -356,7 +392,7 @@ final class BotBrain {
         for (int down = 0; down <= 2; down++) {
             var state = client.world.getBlockState(pos.down(down));
             if (!state.getCollisionShape(client.world, pos.down(down)).isEmpty()
-                    || !state.getFluidState().isEmpty()) return true;
+                    || state.getFluidState().isOf(net.minecraft.fluid.Fluids.WATER)) return true;
         }
         return false;
     }
@@ -379,6 +415,163 @@ final class BotBrain {
         return true;
     }
 
+    /** Гравці та істоти, з якими зараз воюємо. */
+    private List<LivingEntity> enemies(MinecraftClient client, ClientPlayerEntity self) {
+        foes.values().removeIf(until -> until < tick);
+        List<LivingEntity> result = new ArrayList<>();
+        for (Entity entity : client.world.getEntities()) {
+            if (entity == self || !(entity instanceof LivingEntity living) || !living.isAlive()
+                    || self.squaredDistanceTo(entity) > 32 * 32) continue;
+            if (entity instanceof AbstractClientPlayerEntity player) {
+                String name = player.getGameProfile().name();
+                if (isFriend(name) || player.isCreative() || player.isSpectator()) continue;
+                if (config.isEnemy(name) || foes.containsKey(entity.getUuid())) result.add(living);
+            } else if (foes.containsKey(entity.getUuid())) {
+                result.add(living);
+            }
+        }
+        return result;
+    }
+
+    /** Хто вдарив мене, власника чи підопічного - той ворог. */
+    private void noticeAttackers(MinecraftClient client, ClientPlayerEntity self) {
+        if (!config.autoDefend) return;
+        List<LivingEntity> victims = new ArrayList<>();
+        victims.add(self);
+        for (String name : new String[]{config.owner, combat == Combat.PROTECT ? target : ""}) {
+            AbstractClientPlayerEntity player = name.isEmpty() ? null : findPlayer(client, name);
+            if (player != null) victims.add(player);
+        }
+        for (LivingEntity victim : victims) {
+            var source = victim.getRecentDamageSource();
+            if (source == null || !(source.getAttacker() instanceof LivingEntity attacker) || attacker == self) continue;
+            if (attacker instanceof AbstractClientPlayerEntity player && isFriend(player.getGameProfile().name())) continue;
+            foes.put(attacker.getUuid(), tick + 600);
+            if (victim == self && attacker instanceof AbstractClientPlayerEntity && tick - helpAt > 100) {
+                helpAt = tick;
+                JsonObject help = new JsonObject();
+                help.addProperty("type", "help");
+                help.addProperty("name", client.getSession().getUsername());
+                help.addProperty("arg", attacker.getUuidAsString() + " " + self.getX() + " " + self.getY() + " " + self.getZ());
+                BoryaControlClient.reply(help);
+            }
+        }
+    }
+
+    /** Оточили: біжимо зигзагом туди, де найдалі від ворогів і є підлога без лави. */
+    private void evade(MinecraftClient client, ClientPlayerEntity self, List<LivingEntity> enemies) {
+        interrupt(client);
+        double bestScore = -1;
+        double bestX = 0, bestZ = 0;
+        for (int i = 0; i < 16; i++) {
+            double angle = Math.PI * 2 * i / 16;
+            double x = Math.cos(angle), z = Math.sin(angle);
+            boolean safe = true;
+            for (int step = 1; step <= 3; step++) {
+                var pos = ahead(self, x, z, step);
+                safe &= floorAt(client, self, x, z, step) && !lavaAt(client, self, x, z, step)
+                        && client.world.getBlockState(pos.up()).getCollisionShape(client.world, pos.up()).isEmpty();
+            }
+            if (!safe) continue;
+            Vec3d point = self.getEntityPos().add(x * 6, 0, z * 6);
+            double score = enemies.stream().mapToDouble(e -> e.getEntityPos().distanceTo(point)).min().orElse(0);
+            if (score > bestScore) {
+                bestScore = score;
+                bestX = x;
+                bestZ = z;
+            }
+        }
+        for (LivingEntity enemy : enemies) {
+            if (!self.isUsingItem() && inReach(self, enemy) && self.getAttackCooldownProgress(0.0f) >= 1.0f) {
+                client.interactionManager.attackEntity(self, enemy);
+                self.swingHand(Hand.MAIN_HAND);
+                break;
+            }
+        }
+        if (bestScore < 0) return;
+        double zigzag = (tick / 8 % 2 == 0 ? 0.25 : -0.25);
+        self.setYaw((float) Math.toDegrees(Math.atan2(-bestX, bestZ) + zigzag));
+        run(client, true);
+    }
+
+    private void run(MinecraftClient client, boolean jump) {
+        client.options.forwardKey.setPressed(true);
+        client.options.sprintKey.setPressed(true);
+        client.options.jumpKey.setPressed(jump);
+        client.player.setSprinting(true);
+        driving = true;
+        drove = true;
+    }
+
+    private static boolean lavaNear(MinecraftClient client, ClientPlayerEntity self) {
+        for (var pos : net.minecraft.util.math.BlockPos.iterateOutwards(self.getBlockPos(), 4, 2, 4)) {
+            if (client.world.getFluidState(pos).isOf(net.minecraft.fluid.Fluids.LAVA)) return true;
+        }
+        return false;
+    }
+
+    private boolean escapeLava(MinecraftClient client, ClientPlayerEntity self) {
+        for (var pos : net.minecraft.util.math.BlockPos.iterateOutwards(self.getBlockPos(), 8, 4, 8)) {
+            var state = client.world.getBlockState(pos);
+            if (state.getCollisionShape(client.world, pos).isEmpty()
+                    || !client.world.getBlockState(pos.up()).isAir()) continue;
+            interrupt(client);
+            self.setYaw((float) Math.toDegrees(Math.atan2(-(pos.getX() + 0.5 - self.getX()), pos.getZ() + 0.5 - self.getZ())));
+            run(client, true);
+            return true;
+        }
+        return false;
+    }
+
+    private void tpa(MinecraftClient client, String who) {
+        if (!who.matches("[A-Za-z0-9_]{1,16}") || who.equalsIgnoreCase(client.getSession().getUsername())) return;
+        release(client);
+        BaritoneBridge.execute("stop");
+        lastPath = "";
+        interrupted = true;
+        stillUntil = tick + 160;
+        client.player.networkHandler.sendChatCommand("tpa " + who);
+        if (who.equalsIgnoreCase(config.owner)) {
+            JsonObject message = new JsonObject();
+            message.addProperty("type", "tpa");
+            message.addProperty("name", client.getSession().getUsername());
+            BoryaControlClient.reply(message);
+        }
+    }
+
+    /** «захисти мене», «тпа до мене», «борі стоп» від власника, друзів і клану. */
+    void chat(MinecraftClient client, String sender, String text) {
+        if (!config.chatOrders || manual || client.player == null || client.getNetworkHandler() == null
+                || tick - chatAt < 60) return;
+        String lower = text.toLowerCase();
+        boolean protect = lower.matches("(?s).*(защити меня|захисти мене).*");
+        boolean come = lower.matches("(?s).*(тпа ко мне|тпа до мене|тп ко мне|тп до мене|боря ко мне|боря до мене).*");
+        boolean halt = lower.matches("(?s).*(боря стоп|бори стоп|борі стоп).*");
+        if (!protect && !come && !halt) return;
+        if (sender == null) {
+            // серверний чат без автора: відправник - нік, що стоїть у рядку першим
+            int first = Integer.MAX_VALUE;
+            for (var entry : client.getNetworkHandler().getPlayerList()) {
+                String name = entry.getProfile().name();
+                int at = lower.indexOf(name.toLowerCase());
+                if (at >= 0 && at < first) {
+                    first = at;
+                    sender = name;
+                }
+            }
+        }
+        if (sender == null || sender.equalsIgnoreCase(client.getSession().getUsername())) return;
+        owner = config.owner;
+        if (!sender.equalsIgnoreCase(config.owner) && !config.isTeammate(sender)) return;
+        chatAt = tick;
+        stop();
+        if (halt) return;
+        combat = Combat.PROTECT;
+        target = sender;
+        task = "захищає " + sender;
+        if (come || findPlayer(client, sender) == null) tpa(client, sender);
+    }
+
     private void think(MinecraftClient client) {
         ClientPlayerEntity self = client.player;
         if (self == null || client.world == null || client.interactionManager == null) return;
@@ -386,6 +579,8 @@ final class BotBrain {
         tick++;
         if (!self.isAlive()) {
             if (deadTicks++ == 0) {
+                diedProtecting = combat == Combat.PROTECT;
+                foes.clear();
                 release(client);
                 backing(client, false);
                 BaritoneBridge.execute("stop");
@@ -403,16 +598,26 @@ final class BotBrain {
             }
             return;
         }
+        if (deadTicks > 0 && diedProtecting) {
+            diedProtecting = false;
+            tpa(client, target);
+        }
         deadTicks = 0;
+        if (self.isInLava() && escapeLava(client, self)) return;
         if (client.interactionManager.isBreakingBlock()) brokeAt = tick;
         if (changesBlocks(resumeCommand) && config.isProtected(self.getX(), self.getZ())) {
             stop();
             warn(client, "Дійшов до привату, копання зупинено.");
         }
 
+        noticeAttackers(client, self);
         List<LivingEntity> threats = new ArrayList<>();
         for (Entity entity : client.world.getEntities()) {
             if (hostile(entity) && self.squaredDistanceTo(entity) <= 256) threats.add((LivingEntity) entity);
+        }
+        List<LivingEntity> enemyList = enemies(client, self);
+        for (LivingEntity enemy : enemyList) {
+            if (!threats.contains(enemy)) threats.add(enemy);
         }
         float health = self.getHealth() + self.getAbsorptionAmount();
         int score = 0;
@@ -457,7 +662,14 @@ final class BotBrain {
             }
         }
 
-        if (consume(client, self, nearest, health)) return;
+        long close = enemyList.stream().filter(e -> self.distanceTo(e) < 6).count();
+        surrounded = close >= 3 || close >= 2 && health < 14;
+        boolean consuming = consume(client, self, nearest, health);
+        if (surrounded) {
+            evade(client, self, enemyList);
+            return;
+        }
+        if (consuming) return;
 
         Vec3d incoming = incoming(client, self, shooter);
         if (incoming != null && self.getOffHandStack().isOf(Items.SHIELD)) shieldUntil = tick + 15;
@@ -481,6 +693,12 @@ final class BotBrain {
             return;
         }
 
+        if (tick < stillUntil) return;
+        if (rally != null && tick < rallyUntil && self.getEntityPos().distanceTo(rally) > 5) {
+            interrupt(client);
+            path("goto " + MathHelper.floor(rally.x) + " " + MathHelper.floor(rally.y) + " " + MathHelper.floor(rally.z));
+            return;
+        }
         boolean hungry = self.getHungerManager().getFoodLevel() < 15
                 || self.getHealth() < 16 && self.getHungerManager().getFoodLevel() < 20;
         if ((hungry || eating) && (nearest == null || self.distanceTo(nearest) > 8) && eat(client, self, false)) return;
@@ -527,7 +745,7 @@ final class BotBrain {
         if (eating) {
             if (self.isUsingItem() && self.getActiveHand() == Hand.MAIN_HAND) {
                 client.options.useKey.setPressed(true);
-                if (close) {
+                if (close && !surrounded) {
                     look(self, nearest.getEyePos());
                     backing(client, safeBehind(client, self));
                 } else {
@@ -555,6 +773,8 @@ final class BotBrain {
             if (drink >= 0 && tick - potionAt >= 40) return start(client, self, drink);
         }
         if (self.isOnFire() && !self.hasStatusEffect(StatusEffects.FIRE_RESISTANCE)
+                && buff(client, self, StatusEffects.FIRE_RESISTANCE)) return true;
+        if (lastVictim != null && lavaNear(client, self) && !self.hasStatusEffect(StatusEffects.FIRE_RESISTANCE)
                 && buff(client, self, StatusEffects.FIRE_RESISTANCE)) return true;
         boolean serious = lastVictim != null && lastVictim.isAlive()
                 && (boss || lastVictim instanceof AbstractClientPlayerEntity);
@@ -671,6 +891,11 @@ final class BotBrain {
                 }
             }
         }
+        LivingEntity foe = null;
+        for (LivingEntity enemy : enemies(client, self)) {
+            if (foe == null || self.squaredDistanceTo(enemy) < self.squaredDistanceTo(foe)) foe = enemy;
+        }
+        if (foe != null) return foe;
         Entity ward = combat == Combat.PROTECT ? findPlayer(client, target) : null;
         LivingEntity best = null;
         for (LivingEntity mob : threats) {
@@ -710,7 +935,10 @@ final class BotBrain {
                 BaritoneBridge.execute("stop");
                 lastPath = "";
             }
-            boolean boss = victim.getMaxHealth() > 40;
+            // кожен третій удар з розбігу (відкидає), решта критичні
+            boolean knock = hits % 3 == 2;
+            boolean boss = !knock && (victim.getMaxHealth() > 40 || victim instanceof AbstractClientPlayerEntity);
+            if (knock) self.setSprinting(true);
             if (boss && self.isOnGround() && self.getAttackCooldownProgress(0.0f) > 0.5f) {
                 self.setSprinting(false);
                 self.jump();
@@ -723,6 +951,7 @@ final class BotBrain {
             }
             look(self, victim.getBoundingBox().getCenter());
             if (ready) {
+                hits++;
                 client.interactionManager.attackEntity(self, victim);
                 self.swingHand(Hand.MAIN_HAND);
             } else {

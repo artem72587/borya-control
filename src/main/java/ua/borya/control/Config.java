@@ -29,6 +29,19 @@ public final class Config {
     public String clanTag = "";
     /** auto, sword або axe */
     public String weapon = "auto";
+    public Set<String> clan = new LinkedHashSet<>();
+    public Set<String> enemies = new LinkedHashSet<>();
+    /** відбиватися від нападників і допомагати власнику */
+    public boolean autoDefend = true;
+    /** слухати «захисти мене», «тпа» в чаті від своїх */
+    public boolean chatOrders = true;
+    /** бот запам'ятовує власника між запусками */
+    public String owner = "";
+    /** CONTROLLER: автоматично приймати тпа від ботів */
+    public boolean autoAccept = true;
+    public String acceptCommand = "tpaccept";
+    /** кроки розкладу: "дія аргумент|секунди" */
+    public java.util.List<String> schedule = new java.util.ArrayList<>();
     /** привати, позначені вручну: "x z радіус" */
     public Set<String> noBreak = new LinkedHashSet<>();
     /** привати, які бот виявив сам за відмовою сервера */
@@ -61,6 +74,11 @@ public final class Config {
         if (config.noBreak == null) config.noBreak = new LinkedHashSet<>();
         if (config.found == null) config.found = new LinkedHashSet<>();
         if (config.denyPhrases == null) config.denyPhrases = new java.util.ArrayList<>();
+        if (config.clan == null) config.clan = new LinkedHashSet<>();
+        if (config.enemies == null) config.enemies = new LinkedHashSet<>();
+        if (config.owner == null) config.owner = "";
+        if (config.acceptCommand == null) config.acceptCommand = "tpaccept";
+        if (config.schedule == null) config.schedule = new java.util.ArrayList<>();
         return config;
     }
 
@@ -88,8 +106,31 @@ public final class Config {
         return denyPhrases.stream().anyMatch(phrase -> !phrase.isBlank() && text.contains(phrase.toLowerCase()));
     }
 
+    private static boolean has(Set<String> set, String name) {
+        return set.stream().anyMatch(t -> t.equalsIgnoreCase(name));
+    }
+
     public boolean isTeammate(String name) {
-        return teammates.stream().anyMatch(t -> t.equalsIgnoreCase(name));
+        return has(teammates, name) || has(clan, name);
+    }
+
+    public boolean isEnemy(String name) {
+        return has(enemies, name);
+    }
+
+    public String group(String name) {
+        return has(teammates, name) ? "Друг" : has(clan, name) ? "Клан" : has(enemies, name) ? "Ворог" : "-";
+    }
+
+    /** - -> Друг -> Клан -> Ворог -> - */
+    public void nextGroup(String name) {
+        String current = group(name);
+        teammates.removeIf(t -> t.equalsIgnoreCase(name));
+        clan.removeIf(t -> t.equalsIgnoreCase(name));
+        enemies.removeIf(t -> t.equalsIgnoreCase(name));
+        if (current.equals("-")) teammates.add(name);
+        else if (current.equals("Друг")) clan.add(name);
+        else if (current.equals("Клан")) enemies.add(name);
     }
 
     public void toggleTeammate(String name) {

@@ -25,7 +25,71 @@ public final class BoryaControlClient implements ClientModInitializer {
     /** нік бота -> останній статус */
     static final java.util.Map<String, BotInfo> bots = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     /** кому йдуть команди; порожньо = всім */
-    static String selected = "";
+    static final java.util.Set<String> selected = new java.util.LinkedHashSet<>();
+    static boolean scheduleRunning;
+    private static int scheduleStep;
+    private static long scheduleAt;
+    private static long assistAt;
+    private static final java.util.Deque<String> accepts = new java.util.ArrayDeque<>();
+    private static long acceptAt;
+
+    static void startSchedule() {
+        if (config.schedule.isEmpty()) {
+            lastMessage = "Розклад порожній";
+            return;
+        }
+        scheduleRunning = true;
+        scheduleStep = 0;
+        scheduleAt = 0;
+    }
+
+    private static void runSchedule() {
+        if (!scheduleRunning || config.schedule.isEmpty() || System.currentTimeMillis() < scheduleAt) return;
+        String step = config.schedule.get(scheduleStep % config.schedule.size());
+        scheduleStep = (scheduleStep + 1) % config.schedule.size();
+        String[] parts = step.split("\\|");
+        String[] order = parts[0].strip().split("\\s+", 2);
+        int seconds = 60;
+        try {
+            if (parts.length > 1) seconds = Math.max(5, Integer.parseInt(parts[1].strip()));
+        } catch (NumberFormatException ignored) {
+            // лишаємо хвилину
+        }
+        scheduleAt = System.currentTimeMillis() + seconds * 1000L;
+        send(order[0], order.length > 1 ? order[1] : "");
+    }
+
+    /** Напад на власника або власником: боти допомагають. */
+    private static void assist(net.minecraft.entity.Entity enemy) {
+        if (!config.autoDefend || link == null || link.peerCount() == 0 || System.currentTimeMillis() < assistAt) return;
+        boolean player = enemy instanceof net.minecraft.entity.player.PlayerEntity;
+        if (!player && !(enemy instanceof net.minecraft.entity.mob.Monster)) return;
+        if (player) {
+            String name = ((net.minecraft.entity.player.PlayerEntity) enemy).getGameProfile().name();
+            if (config.isTeammate(name) || bots.containsKey(name)) return;
+        }
+        assistAt = System.currentTimeMillis() + 1000;
+        MinecraftClient client = MinecraftClient.getInstance();
+        sendTo("", "assist", enemy.getUuidAsString() + " " + client.player.getX() + " "
+                + client.player.getY() + " " + client.player.getZ());
+    }
+
+    private static void controllerTick(MinecraftClient client) {
+        if (client.player == null) return;
+        var source = client.player.getRecentDamageSource();
+        if (source != null && source.getAttacker() != null && source.getAttacker() != client.player) {
+            assist(source.getAttacker());
+        }
+        runSchedule();
+        if (!accepts.isEmpty() && System.currentTimeMillis() >= acceptAt) {
+            acceptAt = System.currentTimeMillis() + 2000;
+            client.player.networkHandler.sendChatCommand(config.acceptCommand + " " + accepts.poll());
+        }
+    }
+
+    static void reply(JsonObject message) {
+        if (link != null) link.send(GSON.toJson(message));
+    }
 
     record BotInfo(String hp, String task, long at) {}
 
@@ -81,7 +145,7 @@ public final class BoryaControlClient implements ClientModInitializer {
     }
 
     static void takeControl() {
-        if (selected.isEmpty() || !bots.containsKey(selected)) {
+        if (selected.size() != 1 || !bots.containsKey(selected.iterator().next())) {
             lastMessage = "Спершу виберіть одного бота";
             return;
         }
@@ -111,6 +175,7 @@ public final class BoryaControlClient implements ClientModInitializer {
             while (open.wasPressed()) {
                 if (client.currentScreen == null) client.setScreen(new BoryaControlScreen());
             }
+            if (config.mode == Config.Mode.CONTROLLER) controllerTick(client);
             if (config.mode == Config.Mode.BOT) {
                 brain.tick(client);
                 if (++ticks % 10 == 0 && link != null) link.send(GSON.toJson(brain.status(client)));
@@ -121,6 +186,22 @@ public final class BoryaControlClient implements ClientModInitializer {
                 save();
             }
         });
+        net.fabricmc.fabric.api.event.player.AttackEntityCallback.EVENT.register((player, world, hand, entity, hit) -> {
+            if (config.mode == Config.Mode.CONTROLLER && player == MinecraftClient.getInstance().player) assist(entity);
+            return net.minecraft.util.ActionResult.PASS;
+        });
+        net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.GAME.register((text, overlay) -> {
+            if (config.mode == Config.Mode.BOT && !overlay) {
+                brain.chat(MinecraftClient.getInstance(), null, text.getString());
+            }
+        });
+        net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.CHAT.register(
+                (text, signed, sender, params, time) -> {
+                    if (config.mode == Config.Mode.BOT) {
+                        brain.chat(MinecraftClient.getInstance(), sender == null ? null : sender.name(),
+                                text.getString());
+                    }
+                });
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> closeLink());
 
         restart();
@@ -140,7 +221,8 @@ public final class BoryaControlClient implements ClientModInitializer {
         closeLink();
         if (wasActive) brain.stop();
         bots.clear();
-        selected = "";
+        selected.clear();
+        scheduleRunning = false;
         lastMessage = "";
         if (config.mode == Config.Mode.OFF) return;
 
@@ -166,6 +248,10 @@ public final class BoryaControlClient implements ClientModInitializer {
 
     /** CONTROLLER: надіслати команду боту. */
     static void send(String type, String argument) {
+        sendTo(String.join(",", selected), type, argument);
+    }
+
+    static void sendTo(String to, String type, String argument) {
         if (config.mode != Config.Mode.CONTROLLER || link == null || link.peerCount() == 0) {
             lastMessage = "Бот не підключений";
             return;
@@ -176,9 +262,13 @@ public final class BoryaControlClient implements ClientModInitializer {
         message.addProperty("arg", argument);
         message.addProperty("owner", client.getSession().getUsername());
         dropStale();
-        message.addProperty("to", type.equals("team") ? "" : selected);
+        message.addProperty("to", type.equals("team") ? "" : to);
         java.util.Set<String> friends = new java.util.LinkedHashSet<>(config.teammates);
+        friends.addAll(config.clan);
         friends.addAll(bots.keySet());
+        message.add("enemies", GSON.toJsonTree(config.enemies));
+        message.addProperty("autoDefend", config.autoDefend);
+        message.addProperty("chatOrders", config.chatOrders);
         message.add("team", GSON.toJsonTree(friends));
         message.add("say", GSON.toJsonTree(config.say));
         message.addProperty("sellCommand", config.sellCommand);
@@ -188,7 +278,7 @@ public final class BoryaControlClient implements ClientModInitializer {
         message.addProperty("weapon", config.weapon);
         message.add("noBreak", GSON.toJsonTree(config.noBreak));
         link.send(GSON.toJson(message));
-        if (!type.equals("team")) lastMessage = "Надіслано: " + type + " " + argument;
+        if (!type.equals("team") && !type.equals("assist")) lastMessage = "Надіслано: " + type + " " + argument;
     }
 
     private static void receive(String line) {
@@ -198,7 +288,7 @@ public final class BoryaControlClient implements ClientModInitializer {
             if (config.mode == Config.Mode.BOT) {
                 String to = message.get("to").getAsString();
                 String self = MinecraftClient.getInstance().getSession().getUsername();
-                if (!to.isEmpty() && !to.equalsIgnoreCase(self)) return;
+                if (!to.isEmpty() && java.util.Arrays.stream(to.split(",")).noneMatch(self::equalsIgnoreCase)) return;
                 String result = brain.handle(MinecraftClient.getInstance(), message);
                 if (!result.isEmpty()) {
                     JsonObject reply = new JsonObject();
@@ -210,6 +300,11 @@ public final class BoryaControlClient implements ClientModInitializer {
             } else if (type.equals("status")) {
                 bots.put(message.get("name").getAsString(), new BotInfo(message.get("hp").getAsString(),
                         message.get("task").getAsString(), System.currentTimeMillis()));
+            } else if (type.equals("tpa")) {
+                if (config.autoAccept) accepts.add(message.get("name").getAsString());
+            } else if (type.equals("help")) {
+                lastMessage = message.get("name").getAsString() + " кличе на допомогу!";
+                if (config.autoDefend) sendTo("", "assist", message.get("arg").getAsString());
             } else if (type.equals("result")) {
                 lastMessage = message.get("text").getAsString();
             }

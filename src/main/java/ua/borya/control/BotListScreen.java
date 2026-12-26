@@ -26,19 +26,20 @@ final class BotListScreen extends Screen {
         for (int i = 0; i < SLOTS; i++) {
             int slot = i;
             buttons[i] = addDrawableChild(ButtonWidget.builder(Text.empty(), b -> {
-                if (slot < names.size()) choose(names.get(slot));
+                if (slot >= names.size()) return;
+                String name = names.get(slot);
+                if (!BoryaControlClient.selected.remove(name)) BoryaControlClient.selected.add(name);
+                tick();
             }).dimensions(left + (i / 10) * 210, 20 + (i % 10) * 18, 200, 16).build());
         }
-        addDrawableChild(ButtonWidget.builder(Text.literal("Команди всім"), b -> choose(""))
+        addDrawableChild(ButtonWidget.builder(Text.literal("Команди всім"), b -> {
+            BoryaControlClient.selected.clear();
+            close();
+        })
                 .dimensions(left, 206, 200, 16).build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("Назад"), b -> close())
+        addDrawableChild(ButtonWidget.builder(Text.literal("Готово"), b -> close())
                 .dimensions(left + 210, 206, 200, 16).build());
         tick();
-    }
-
-    private void choose(String name) {
-        BoryaControlClient.selected = name;
-        close();
     }
 
     @Override
@@ -50,7 +51,7 @@ final class BotListScreen extends Screen {
             buttons[i].visible = present;
             if (present) {
                 BoryaControlClient.BotInfo bot = BoryaControlClient.bots.get(names.get(i));
-                buttons[i].setMessage(Text.literal(names.get(i) + " | HP " + bot.hp() + " | " + bot.task()));
+                buttons[i].setMessage(Text.literal((BoryaControlClient.selected.contains(names.get(i)) ? "✔ " : "") + names.get(i) + " | HP " + bot.hp() + " | " + bot.task()));
             }
         }
     }

@@ -74,6 +74,7 @@ final class ActionsScreen extends Screen {
             });
         }
         button("Назад", left + 105, 206, 100, this::close);
+        button("Розклад", left + 210, 206, 100, () -> client.setScreen(new ScheduleScreen(this)));
     }
 
     private void save() {

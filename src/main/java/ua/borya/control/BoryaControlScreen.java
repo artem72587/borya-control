@@ -44,7 +44,9 @@ public final class BoryaControlScreen extends Screen {
 
         button("Боти та вибір", left, 33, 99, () -> client.setScreen(new BotListScreen(this)));
         button("Дії бота", left + 101, 33, 99, () -> client.setScreen(new ActionsScreen(this)));
-        button("Взяти контроль", right, 33, 200, BoryaControlClient::takeControl);
+        button("Гравці та клани", right, 33, 99, () -> client.setScreen(new PlayersScreen(this)));
+        button("Взяти контроль", right + 101, 33, 99, BoryaControlClient::takeControl);
+        button("ТПА боти", right + 134, 176, 66, () -> BoryaControlClient.send("tpa", ""));
 
         // Ліва колонка: гравці
         for (int i = 0; i < ROWS; i++) {
@@ -95,7 +97,10 @@ public final class BoryaControlScreen extends Screen {
         button("Дослідження", right + 134, 122, 66, () -> BoryaControlClient.send("explore", ""));
         button("Пауза", right, 140, 66, () -> BoryaControlClient.send("pause", ""));
         button("Продовжити", right + 67, 140, 66, () -> BoryaControlClient.send("resume", ""));
-        button("Стоп", right + 134, 140, 66, () -> BoryaControlClient.send("stop", ""));
+        button("Стоп", right + 134, 140, 66, () -> {
+            BoryaControlClient.scheduleRunning = false;
+            BoryaControlClient.send("stop", "");
+        });
 
         button("Ціль (G)", right, 158, 66, BoryaControlClient::mark);
         button("Зона тут", right + 67, 158, 66, () -> BoryaControlClient.zone(radius.getText()));
@@ -187,9 +192,13 @@ public final class BoryaControlScreen extends Screen {
         }
         if (config.mode == Config.Mode.BOT) return "Підключено до CONTROLLER";
         BoryaControlClient.dropStale();
-        String who = BoryaControlClient.selected;
+        int online = BoryaControlClient.bots.size();
+        if (BoryaControlClient.selected.isEmpty()) return "Ботів онлайн: " + online + " | команди всім";
+        if (BoryaControlClient.selected.size() > 1) {
+            return "Ботів онлайн: " + online + " | вибрано " + BoryaControlClient.selected.size();
+        }
+        String who = BoryaControlClient.selected.iterator().next();
         BoryaControlClient.BotInfo bot = BoryaControlClient.bots.get(who);
-        if (who.isEmpty()) return "Ботів онлайн: " + BoryaControlClient.bots.size() + " | команди всім";
         return bot == null ? who + " не відповідає" : who + " | HP " + bot.hp() + " | " + bot.task();
     }
 
