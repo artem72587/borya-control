@@ -154,7 +154,7 @@ public final class BoryaControlScreen extends Screen {
         List<String> names = new ArrayList<>();
         if (client != null && client.getNetworkHandler() != null) {
             for (PlayerListEntry entry : client.getNetworkHandler().getPlayerList()) {
-                names.add(entry.getProfile().getName());
+                names.add(entry.getProfile().name());
             }
         }
         names.sort(String.CASE_INSENSITIVE_ORDER);
@@ -196,9 +196,9 @@ public final class BoryaControlScreen extends Screen {
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         super.render(context, mouseX, mouseY, delta);
-        context.drawCenteredTextWithShadow(textRenderer, title, width / 2, 4, 0xFFFFFF);
-        context.drawCenteredTextWithShadow(textRenderer, connectionStatus(), width / 2, 226, 0x55FF55);
-        context.drawCenteredTextWithShadow(textRenderer, BoryaControlClient.lastMessage, width / 2, 212, 0xFFFF55);
+        context.drawCenteredTextWithShadow(textRenderer, title, width / 2, 4, 0xFFFFFFFF);
+        context.drawCenteredTextWithShadow(textRenderer, connectionStatus(), width / 2, 226, 0xFF55FF55);
+        context.drawCenteredTextWithShadow(textRenderer, BoryaControlClient.lastMessage, width / 2, 212, 0xFFFFFF55);
     }
 
     @Override

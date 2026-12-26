@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "borya_control",
-  "version": "1.5.0",
+  "version": "2.0.0",
   "name": "Borya Control",
   "description": "Керування другим клієнтом через Baritone",
   "environment": "client",
@@ -11,8 +11,8 @@
     ]
   },
   "depends": {
-    "fabricloader": ">=0.16.10",
-    "minecraft": "1.21.1",
+    "fabricloader": ">=0.18.1",
+    "minecraft": "1.21.11",
     "java": ">=21",
     "fabric-api": "*"
   },

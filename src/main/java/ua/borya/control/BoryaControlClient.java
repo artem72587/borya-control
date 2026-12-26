@@ -17,6 +17,8 @@ import java.nio.file.Path;
 
 public final class BoryaControlClient implements ClientModInitializer {
     private static final Gson GSON = new Gson();
+    private static final KeyBinding.Category CATEGORY =
+            KeyBinding.Category.create(net.minecraft.util.Identifier.of("borya_control", "main"));
 
     static Config config;
     static Link link;
@@ -82,10 +84,10 @@ public final class BoryaControlClient implements ClientModInitializer {
         brain = new BotBrain(config);
 
         KeyBinding open = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-                "key.borya_control.open", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_P, "category.borya_control"));
+                "key.borya_control.open", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_P, CATEGORY));
 
         KeyBinding markKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-                "key.borya_control.mark", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_G, "category.borya_control"));
+                "key.borya_control.mark", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_G, CATEGORY));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (markKey.wasPressed()) mark();

@@ -93,9 +93,9 @@ final class ActionsScreen extends Screen {
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         super.render(context, mouseX, mouseY, delta);
-        context.drawCenteredTextWithShadow(textRenderer, title, width / 2, 5, 0xFFFFFF);
-        context.drawCenteredTextWithShadow(textRenderer, "Про що бот пише вам у /msg:", width / 2, 169, 0xFFFFFF);
-        context.drawCenteredTextWithShadow(textRenderer, BoryaControlClient.lastMessage, width / 2, 197, 0xFFFF55);
+        context.drawCenteredTextWithShadow(textRenderer, title, width / 2, 5, 0xFFFFFFFF);
+        context.drawCenteredTextWithShadow(textRenderer, "Про що бот пише вам у /msg:", width / 2, 169, 0xFFFFFFFF);
+        context.drawCenteredTextWithShadow(textRenderer, BoryaControlClient.lastMessage, width / 2, 197, 0xFFFFFF55);
     }
 
     @Override

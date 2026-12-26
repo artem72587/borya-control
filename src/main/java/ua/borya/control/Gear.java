@@ -4,14 +4,16 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.entity.EquipmentSlot;
-import net.minecraft.item.ArmorItem;
 import net.minecraft.item.ArrowItem;
 import net.minecraft.item.AxeItem;
 import net.minecraft.item.BowItem;
 import net.minecraft.item.CrossbowItem;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
-import net.minecraft.item.SwordItem;
+import net.minecraft.entity.attribute.EntityAttribute;
+import net.minecraft.entity.attribute.EntityAttributes;
+import net.minecraft.registry.entry.RegistryEntry;
+import net.minecraft.registry.tag.ItemTags;
 import net.minecraft.screen.slot.SlotActionType;
 
 import java.util.function.ToDoubleFunction;
@@ -44,11 +46,22 @@ final class Gear {
         return found;
     }
 
-    private static double armorScore(ItemStack stack, EquipmentSlot slot) {
-        if (stack.getItem() instanceof ArmorItem armor && armor.getSlotType() == slot) {
-            return armor.getProtection() * 10 + armor.getToughness() + (stack.hasEnchantments() ? 5 : 0);
+    private static double attribute(ItemStack stack, RegistryEntry<EntityAttribute> wanted) {
+        var component = stack.get(DataComponentTypes.ATTRIBUTE_MODIFIERS);
+        if (component == null) return 0;
+        double sum = 0;
+        for (var entry : component.modifiers()) {
+            if (entry.attribute().equals(wanted)) sum += entry.modifier().value();
         }
-        return 0;
+        return sum;
+    }
+
+    private static double armorScore(ItemStack stack, EquipmentSlot slot) {
+        var equippable = stack.get(DataComponentTypes.EQUIPPABLE);
+        if (equippable == null || equippable.slot() != slot) return 0;
+        double armor = attribute(stack, EntityAttributes.ARMOR);
+        if (armor <= 0) return 0;
+        return armor * 10 + attribute(stack, EntityAttributes.ARMOR_TOUGHNESS) + (stack.hasEnchantments() ? 5 : 0);
     }
 
     /** Одна дія за виклик: вдягає кращу броню та кладе тотем або щит у ліву руку. */
@@ -92,18 +105,18 @@ final class Gear {
         ClientPlayerEntity self = client.player;
         if (index < 0) return false;
         if (index < 9) {
-            self.getInventory().selectedSlot = index;
+            self.getInventory().setSelectedSlot(index);
             return true;
         }
         if (self.currentScreenHandler != self.playerScreenHandler) return false;
-        click(client, index, self.getInventory().selectedSlot, SlotActionType.SWAP);
+        click(client, index, self.getInventory().getSelectedSlot(), SlotActionType.SWAP);
         return true;
     }
 
     static void holdMelee(MinecraftClient client) {
         hold(client, best(client.player, stack -> {
-            if (stack.getItem() instanceof SwordItem sword) return 100 + sword.getMaterial().getAttackDamage();
-            if (stack.getItem() instanceof AxeItem axe) return 50 + axe.getMaterial().getAttackDamage();
+            if (stack.isIn(ItemTags.SWORDS)) return 100 + attribute(stack, EntityAttributes.ATTACK_DAMAGE);
+            if (stack.getItem() instanceof AxeItem) return 50 + attribute(stack, EntityAttributes.ATTACK_DAMAGE);
             return 0;
         }));
     }

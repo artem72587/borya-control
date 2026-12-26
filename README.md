@@ -1,4 +1,4 @@
-# Borya Control 1.5.0 (Fabric, Minecraft 1.21.1)
+# Borya Control 2.0.0 (Fabric, Minecraft 1.21.11)
 
 ## Збірка
 
@@ -6,15 +6,15 @@
 
 - Windows: `gradlew.bat build`
 - Linux / macOS: `sh gradlew build`
-- Результат: `build/libs/borya-control-1.5.0.jar`
+- Результат: `build/libs/borya-control-2.0.0.jar`
 
 Без встановлення Java: завантажте вміст цієї папки (разом із `.github`) у репозиторій GitHub,
 відкрийте вкладку Actions, дочекайтеся збірки `build` і скачайте артефакт `borya-control`.
 
 ## Встановлення
 
-1. В обидва клієнти покладіть у `mods`: `borya-control-1.5.0.jar` та Fabric API.
-2. Тільки в клієнт «Боря 2»: `baritone-api-fabric-1.11.3.jar`.
+1. В обидва клієнти покладіть у `mods`: `borya-control-2.0.0.jar` та Fabric API.
+2. Тільки в клієнт «Боря 2»: `baritone-api-fabric-1.17.0.jar`.
 3. Клієнти мають мати РІЗНІ ігрові теки, інакше вони ділитимуть один `config/borya_control.json`.
 4. У налаштуваннях керування зніміть клавішу P з «Соціальної взаємодії»: вона конфліктує з меню мода.
 5. Головний клієнт: P → режим `CONTROLLER`. Боря 2: P → режим `BOT`.

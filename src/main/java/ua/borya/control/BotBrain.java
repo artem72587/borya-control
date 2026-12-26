@@ -255,7 +255,7 @@ final class BotBrain {
 
     private static AbstractClientPlayerEntity findPlayer(MinecraftClient client, String name) {
         for (AbstractClientPlayerEntity player : client.world.getPlayers()) {
-            if (player.getGameProfile().getName().equalsIgnoreCase(name)) return player;
+            if (player.getGameProfile().name().equalsIgnoreCase(name)) return player;
         }
         return null;
     }
@@ -381,10 +381,10 @@ final class BotBrain {
         for (Entity entity : client.world.getEntities()) {
             if (!(entity instanceof net.minecraft.entity.projectile.PersistentProjectileEntity arrow)) continue;
             Vec3d velocity = arrow.getVelocity();
-            Vec3d toSelf = self.getEyePos().subtract(arrow.getPos());
+            Vec3d toSelf = self.getEyePos().subtract(arrow.getEntityPos());
             if (velocity.lengthSquared() > 0.25 && toSelf.lengthSquared() < 576
                     && velocity.normalize().dotProduct(toSelf.normalize()) > 0.9) {
-                return arrow.getPos();
+                return arrow.getEntityPos();
             }
         }
         boolean drawing = shooter != null && shooter.isUsingItem() && self.distanceTo(shooter) > 4;
@@ -439,7 +439,7 @@ final class BotBrain {
             if (drink >= 0) return start(client, self, drink);
         }
         if ((food <= 14 || health < 16 && food < 20) && Gear.holdFood(client, false)) {
-            return start(client, self, self.getInventory().selectedSlot);
+            return start(client, self, self.getInventory().getSelectedSlot());
         }
         return false;
     }
@@ -477,7 +477,7 @@ final class BotBrain {
     /** Чи є за спиною тверда підлога. */
     private static boolean safeBehind(MinecraftClient client, ClientPlayerEntity self) {
         Vec3d look = self.getRotationVec(1.0f).multiply(1, 0, 1).normalize();
-        var behind = net.minecraft.util.math.BlockPos.ofFloored(self.getPos().subtract(look.multiply(1.5)));
+        var behind = net.minecraft.util.math.BlockPos.ofFloored(self.getEntityPos().subtract(look.multiply(1.5)));
         var below = client.world.getBlockState(behind.down());
         return !below.isAir() && below.getFluidState().isEmpty();
     }
@@ -485,7 +485,7 @@ final class BotBrain {
     /** Після перемоги: зібрати здобич і повернутися до власника або підопічного. */
     private boolean afterKill(MinecraftClient client, ClientPlayerEntity self) {
         if (lastVictim != null && !lastVictim.isAlive()) {
-            lootAt = lastVictim.getPos();
+            lootAt = lastVictim.getEntityPos();
             lootUntil = tick + 160;
             returning = true;
             announce(client, "fight", "Переміг: " + lastVictim.getName().getString());
@@ -499,7 +499,7 @@ final class BotBrain {
         if (lootAt != null) {
             Entity drop = null;
             for (Entity entity : client.world.getEntities()) {
-                if (entity instanceof net.minecraft.entity.ItemEntity && entity.getPos().distanceTo(lootAt) < 8
+                if (entity instanceof net.minecraft.entity.ItemEntity && entity.getEntityPos().distanceTo(lootAt) < 8
                         && (drop == null || self.squaredDistanceTo(entity) < self.squaredDistanceTo(drop))) {
                     drop = entity;
                 }
@@ -533,7 +533,7 @@ final class BotBrain {
         if (combat == Combat.MARK) {
             for (Entity entity : client.world.getEntities()) {
                 if (entity.getUuid().equals(marked) && entity instanceof LivingEntity living && living.isAlive()) {
-                    if (living instanceof AbstractClientPlayerEntity p && isFriend(p.getGameProfile().getName())) break;
+                    if (living instanceof AbstractClientPlayerEntity p && isFriend(p.getGameProfile().name())) break;
                     return living;
                 }
             }
@@ -543,7 +543,7 @@ final class BotBrain {
         for (LivingEntity mob : threats) {
             boolean wanted = self.canSee(mob) && (self.distanceTo(mob) < 6 || mob instanceof RangedAttackMob);
             if (ward != null && ward.distanceTo(mob) < 12) wanted = true;
-            if (combat == Combat.ZONE && zone.squaredDistanceTo(mob.getPos()) <= zoneRadius * zoneRadius) wanted = true;
+            if (combat == Combat.ZONE && zone.squaredDistanceTo(mob.getEntityPos()) <= zoneRadius * zoneRadius) wanted = true;
             if (wanted && (best == null || self.squaredDistanceTo(mob) < self.squaredDistanceTo(best))) best = mob;
         }
         return best;
@@ -555,7 +555,7 @@ final class BotBrain {
 
         // крипера впритул не підпускаємо
         if (victim instanceof CreeperEntity && distance < 5 && !inReach(self, victim)) {
-            flee(self, victim.getPos(), 8);
+            flee(self, victim.getEntityPos(), 8);
             return;
         }
         if (visible && distance > 8 && distance < 40 && !friendInLine(client, self, victim) && Gear.holdRanged(client)) {
@@ -613,7 +613,7 @@ final class BotBrain {
         }
         eating = false;
         if (self.isUsingItem()) release(client);
-        flee(self, nearest.getPos(), 16);
+        flee(self, nearest.getEntityPos(), 16);
         // відбиваємося на ходу
         Gear.holdMelee(client);
         if (inReach(self, nearest) && self.getAttackCooldownProgress(0.0f) >= 1.0f) {
@@ -624,9 +624,9 @@ final class BotBrain {
     }
 
     private void flee(ClientPlayerEntity self, Vec3d from, double length) {
-        Vec3d away = self.getPos().subtract(from).multiply(1, 0, 1);
+        Vec3d away = self.getEntityPos().subtract(from).multiply(1, 0, 1);
         if (away.lengthSquared() < 0.01) away = new Vec3d(1, 0, 0);
-        Vec3d point = self.getPos().add(away.normalize().multiply(length));
+        Vec3d point = self.getEntityPos().add(away.normalize().multiply(length));
         path("goto " + MathHelper.floor(point.x) + " " + MathHelper.floor(point.z));
     }
 
@@ -665,7 +665,7 @@ final class BotBrain {
             else if (self.distanceTo(player) > 4) {
                 path("goto " + player.getBlockX() + " " + player.getBlockY() + " " + player.getBlockZ());
             }
-        } else if (combat == Combat.ZONE && self.getPos().distanceTo(zone) > Math.min(zoneRadius, 4)) {
+        } else if (combat == Combat.ZONE && self.getEntityPos().distanceTo(zone) > Math.min(zoneRadius, 4)) {
             path("goto " + MathHelper.floor(zone.x) + " " + MathHelper.floor(zone.y) + " " + MathHelper.floor(zone.z));
         }
     }
@@ -725,7 +725,7 @@ final class BotBrain {
         Vec3d eye = self.getEyePos();
         Vec3d point = victim.getBoundingBox().getCenter();
         double time = eye.distanceTo(point) / speed;
-        point = point.add((victim.getX() - victim.prevX) * time, 0, (victim.getZ() - victim.prevZ) * time);
+        point = point.add((victim.getX() - victim.lastX) * time, 0, (victim.getZ() - victim.lastZ) * time);
         double flat = Math.hypot(point.x - eye.x, point.z - eye.z);
         double height = point.y - eye.y;
         double low = -1.2;
@@ -750,7 +750,7 @@ final class BotBrain {
         Vec3d start = self.getEyePos();
         Vec3d end = victim.getBoundingBox().getCenter();
         for (AbstractClientPlayerEntity player : client.world.getPlayers()) {
-            if (player != self && player != victim && isFriend(player.getGameProfile().getName())
+            if (player != self && player != victim && isFriend(player.getGameProfile().name())
                     && player.getBoundingBox().expand(0.8).raycast(start, end).isPresent()) return true;
         }
         return false;

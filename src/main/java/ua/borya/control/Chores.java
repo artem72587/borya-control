@@ -12,8 +12,10 @@ import net.minecraft.fluid.Fluids;
 import net.minecraft.item.FishingRodItem;
 import net.minecraft.item.Item;
 import net.minecraft.item.Items;
-import net.minecraft.recipe.RecipeEntry;
-import net.minecraft.recipe.RecipeType;
+import net.minecraft.recipe.RecipeDisplayEntry;
+import net.minecraft.recipe.display.ShapedCraftingRecipeDisplay;
+import net.minecraft.recipe.display.ShapelessCraftingRecipeDisplay;
+import net.minecraft.recipe.display.SlotDisplayContexts;
 import net.minecraft.registry.Registries;
 import net.minecraft.screen.CraftingScreenHandler;
 import net.minecraft.screen.ScreenHandler;
@@ -288,20 +290,24 @@ final class Chores {
     private void craft(MinecraftClient client) {
         ClientPlayerEntity self = client.player;
         ScreenHandler handler = self.currentScreenHandler;
-        List<RecipeEntry<?>> recipes = new ArrayList<>();
-        for (RecipeEntry<?> entry : client.world.getRecipeManager().listAllOfType(RecipeType.CRAFTING)) {
-            if (entry.value().getResult(client.world.getRegistryManager()).isOf(item)
-                    && self.getRecipeBook().contains(entry)) {
-                recipes.add(entry);
+        var context = SlotDisplayContexts.createParameters(client.world);
+        List<RecipeDisplayEntry> recipes = new ArrayList<>();
+        // клієнт знає лише рецепти, відкриті в книзі рецептів
+        for (var collection : self.getRecipeBook().getOrderedResults()) {
+            for (RecipeDisplayEntry entry : collection.getAllRecipes()) {
+                boolean crafting = entry.display() instanceof ShapedCraftingRecipeDisplay
+                        || entry.display() instanceof ShapelessCraftingRecipeDisplay;
+                if (crafting && entry.display().result().getStacks(context).stream().anyMatch(s -> s.isOf(item))) {
+                    recipes.add(entry);
+                }
             }
         }
         if (recipes.isEmpty()) {
             finish(client, "Боту ще не відкритий рецепт цього предмета");
             return;
         }
-        boolean small = recipes.stream().anyMatch(entry -> entry.value().fits(2, 2));
         boolean table = handler instanceof CraftingScreenHandler;
-        if (!small && !table) {
+        if (recipes.stream().noneMatch(Chores::small) && !table) {
             if (block == null) {
                 block = find(client, pos -> client.world.getBlockState(pos).isOf(Blocks.CRAFTING_TABLE));
                 if (block == null) finish(client, "Поруч немає верстака");
@@ -314,10 +320,10 @@ final class Chores {
             }
             return;
         }
-        List<RecipeEntry<?>> usable = recipes.stream().filter(entry -> table || entry.value().fits(2, 2)).toList();
+        List<RecipeDisplayEntry> usable = recipes.stream().filter(entry -> table || small(entry)).toList();
         // кожен крок: спробувати рецепт, потім забрати результат зі слота 0
         if (step % 2 == 0) {
-            client.interactionManager.clickRecipe(handler.syncId, usable.get((step / 2) % usable.size()), false);
+            client.interactionManager.clickRecipe(handler.syncId, usable.get((step / 2) % usable.size()).id(), false);
             step++;
             wait = 10;
         } else if (handler.getSlot(0).getStack().isOf(item)) {
@@ -330,5 +336,14 @@ final class Chores {
         } else if (++step / 2 >= usable.size()) {
             finish(client, "Не вистачає матеріалів");
         }
+    }
+
+    /** Чи влізе рецепт у сітку 2x2 інвентарю. */
+    private static boolean small(RecipeDisplayEntry entry) {
+        if (entry.display() instanceof ShapedCraftingRecipeDisplay shaped) {
+            return shaped.width() <= 2 && shaped.height() <= 2;
+        }
+        return entry.display() instanceof ShapelessCraftingRecipeDisplay shapeless
+                && shapeless.ingredients().size() <= 4;
     }
 }
