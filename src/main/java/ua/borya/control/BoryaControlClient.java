@@ -31,6 +31,36 @@ public final class BoryaControlClient implements ClientModInitializer {
         bots.values().removeIf(bot -> System.currentTimeMillis() - bot.at() > 5000);
     }
 
+    /** Позначає істоту, на яку дивиться гравець (до 64 блоків). */
+    static void mark() {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.player == null) return;
+        var start = client.player.getCameraPosVec(1.0f);
+        var direction = client.player.getRotationVec(1.0f).multiply(64);
+        var hit = net.minecraft.entity.projectile.ProjectileUtil.raycast(client.player, start, start.add(direction),
+                client.player.getBoundingBox().stretch(direction).expand(1),
+                entity -> entity instanceof net.minecraft.entity.LivingEntity && !entity.isSpectator(), 64 * 64);
+        if (hit == null) {
+            lastMessage = "Наведіть приціл на ціль";
+        } else {
+            send("mark", hit.getEntity().getUuidAsString());
+        }
+        client.player.sendMessage(net.minecraft.text.Text.literal(lastMessage), true);
+    }
+
+    static void zone(String radius) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.player == null) return;
+        int value;
+        try {
+            value = Math.max(3, Math.min(64, Integer.parseInt(radius.strip())));
+        } catch (NumberFormatException e) {
+            lastMessage = "Радіус - це число";
+            return;
+        }
+        send("zone", client.player.getX() + " " + client.player.getY() + " " + client.player.getZ() + " " + value);
+    }
+
     static void takeControl() {
         if (selected.isEmpty() || !bots.containsKey(selected)) {
             lastMessage = "Спершу виберіть одного бота";
@@ -54,7 +84,11 @@ public final class BoryaControlClient implements ClientModInitializer {
         KeyBinding open = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.borya_control.open", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_P, "category.borya_control"));
 
+        KeyBinding markKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.borya_control.mark", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_G, "category.borya_control"));
+
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            while (markKey.wasPressed()) mark();
             while (open.wasPressed()) {
                 if (client.currentScreen == null) client.setScreen(new BoryaControlScreen());
             }

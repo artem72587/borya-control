@@ -18,6 +18,10 @@ public final class Config {
     public Mode mode = Mode.OFF;
     public String host = "127.0.0.1";
     public int port = 25599;
+    /** з якого HP бот відступає (20 = повне) */
+    public int retreatHp = 8;
+    /** чи писати /msg про небезпеку */
+    public boolean warn = true;
     public Set<String> teammates = new LinkedHashSet<>();
 
     public static Config load(Path file) {

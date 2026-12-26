@@ -16,7 +16,7 @@ public final class BoryaControlScreen extends Screen {
     private final ButtonWidget[] playerButtons = new ButtonWidget[ROWS];
     private List<String> players = List.of();
     private int page;
-    private TextFieldWidget host, port, name, block, xyz, schematic, command;
+    private TextFieldWidget host, port, name, block, xyz, schematic, command, radius;
 
     public BoryaControlScreen() {
         super(Text.literal("Borya Control"));
@@ -96,9 +96,23 @@ public final class BoryaControlScreen extends Screen {
         button("Продовжити", right + 67, 140, 66, () -> BoryaControlClient.send("resume", ""));
         button("Стоп", right + 134, 140, 66, () -> BoryaControlClient.send("stop", ""));
 
-        command = field(command, left, 192, 330, "");
+        button("Ціль (G)", right, 158, 66, BoryaControlClient::mark);
+        button("Зона тут", right + 67, 158, 66, () -> BoryaControlClient.zone(radius.getText()));
+        radius = field(radius, right + 134, 158, 66, "16");
+        button("Відступ з " + config.retreatHp + " HP", right, 176, 130, () -> {
+            config.retreatHp = config.retreatHp >= 14 ? 4 : config.retreatHp + 2;
+            BoryaControlClient.save();
+            clearAndInit();
+        });
+        button(config.warn ? "/msg: так" : "/msg: ні", right + 134, 176, 66, () -> {
+            config.warn = !config.warn;
+            BoryaControlClient.save();
+            clearAndInit();
+        });
+
+        command = field(command, left, 194, 330, "");
         command.setPlaceholder(Text.literal("#команда Baritone"));
-        button("Надіслати", left + 334, 192, 76, () -> withText("raw", command));
+        button("Надіслати", left + 334, 194, 76, () -> withText("raw", command));
 
         refreshPlayers();
     }

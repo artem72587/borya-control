@@ -1,0 +1,133 @@
+package ua.borya.control;
+
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.component.DataComponentTypes;
+import net.minecraft.entity.EquipmentSlot;
+import net.minecraft.item.ArmorItem;
+import net.minecraft.item.ArrowItem;
+import net.minecraft.item.AxeItem;
+import net.minecraft.item.BowItem;
+import net.minecraft.item.CrossbowItem;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.minecraft.item.SwordItem;
+import net.minecraft.screen.slot.SlotActionType;
+
+import java.util.function.ToDoubleFunction;
+
+/** Робота з інвентарем бота: броня, тотем, щит, зброя, їжа. */
+final class Gear {
+    private Gear() {}
+
+    private static final int OFFHAND_BUTTON = 40;
+
+    /** індекс інвентарю (0..35) -> номер слота в екрані гравця */
+    private static int slotId(int index) {
+        return index < 9 ? 36 + index : index;
+    }
+
+    private static void click(MinecraftClient client, int slot, int button, SlotActionType type) {
+        client.interactionManager.clickSlot(client.player.playerScreenHandler.syncId, slot, button, type, client.player);
+    }
+
+    private static int best(ClientPlayerEntity self, ToDoubleFunction<ItemStack> score) {
+        int found = -1;
+        double top = 0;
+        for (int i = 0; i < 36; i++) {
+            double value = score.applyAsDouble(self.getInventory().getStack(i));
+            if (value > top) {
+                top = value;
+                found = i;
+            }
+        }
+        return found;
+    }
+
+    private static double armorScore(ItemStack stack, EquipmentSlot slot) {
+        if (stack.getItem() instanceof ArmorItem armor && armor.getSlotType() == slot) {
+            return armor.getProtection() * 10 + armor.getToughness() + (stack.hasEnchantments() ? 5 : 0);
+        }
+        return 0;
+    }
+
+    /** Одна дія за виклик: вдягає кращу броню та кладе тотем або щит у ліву руку. */
+    static void maintain(MinecraftClient client, boolean wantTotem) {
+        ClientPlayerEntity self = client.player;
+        if (self.currentScreenHandler != self.playerScreenHandler) return;
+        if (!self.playerScreenHandler.getCursorStack().isEmpty()) return;
+
+        EquipmentSlot[] slots = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
+        for (int i = 0; i < slots.length; i++) {
+            EquipmentSlot slot = slots[i];
+            ItemStack worn = self.getEquippedStack(slot);
+            if (worn.isOf(Items.ELYTRA)) continue;
+            int index = best(self, stack -> armorScore(stack, slot));
+            if (index < 0 || armorScore(self.getInventory().getStack(index), slot) <= armorScore(worn, slot)) continue;
+            if (worn.isEmpty()) {
+                click(client, slotId(index), 0, SlotActionType.QUICK_MOVE);
+            } else {
+                click(client, slotId(index), 0, SlotActionType.PICKUP);
+                click(client, 5 + i, 0, SlotActionType.PICKUP);
+                click(client, slotId(index), 0, SlotActionType.PICKUP);
+            }
+            return;
+        }
+
+        if (self.isUsingItem()) return;
+        ItemStack off = self.getOffHandStack();
+        int totem = best(self, stack -> stack.isOf(Items.TOTEM_OF_UNDYING) ? 1 : 0);
+        int shield = best(self, stack -> stack.isOf(Items.SHIELD) ? 1 : 0);
+        int chosen = -1;
+        if (wantTotem) {
+            if (!off.isOf(Items.TOTEM_OF_UNDYING)) chosen = totem;
+        } else if (!off.isOf(Items.SHIELD)) {
+            chosen = shield >= 0 ? shield : (off.isEmpty() ? totem : -1);
+        }
+        if (chosen >= 0) click(client, slotId(chosen), OFFHAND_BUTTON, SlotActionType.SWAP);
+    }
+
+    /** Бере предмет у головну руку. */
+    private static boolean hold(MinecraftClient client, int index) {
+        ClientPlayerEntity self = client.player;
+        if (index < 0) return false;
+        if (index < 9) {
+            self.getInventory().selectedSlot = index;
+            return true;
+        }
+        if (self.currentScreenHandler != self.playerScreenHandler) return false;
+        click(client, index, self.getInventory().selectedSlot, SlotActionType.SWAP);
+        return true;
+    }
+
+    static void holdMelee(MinecraftClient client) {
+        hold(client, best(client.player, stack -> {
+            if (stack.getItem() instanceof SwordItem sword) return 100 + sword.getMaterial().getAttackDamage();
+            if (stack.getItem() instanceof AxeItem axe) return 50 + axe.getMaterial().getAttackDamage();
+            return 0;
+        }));
+    }
+
+    /** @return true, якщо в руці лук або арбалет, з якого можна стріляти */
+    static boolean holdRanged(MinecraftClient client) {
+        ClientPlayerEntity self = client.player;
+        boolean arrows = self.getOffHandStack().getItem() instanceof ArrowItem
+                || best(self, stack -> stack.getItem() instanceof ArrowItem ? 1 : 0) >= 0;
+        int index = best(self, stack -> {
+            if (stack.getItem() instanceof CrossbowItem) return CrossbowItem.isCharged(stack) ? 3 : (arrows ? 1 : 0);
+            return stack.getItem() instanceof BowItem && arrows ? 2 : 0;
+        });
+        return hold(client, index);
+    }
+
+    static boolean holdFood(MinecraftClient client, boolean hurt) {
+        return hold(client, best(client.player, stack -> {
+            if (stack.isOf(Items.ROTTEN_FLESH) || stack.isOf(Items.SPIDER_EYE) || stack.isOf(Items.PUFFERFISH)
+                    || stack.isOf(Items.CHORUS_FRUIT) || stack.isOf(Items.POISONOUS_POTATO)) return 0;
+            if (hurt && stack.isOf(Items.GOLDEN_APPLE)) return 1000;
+            if (stack.isOf(Items.ENCHANTED_GOLDEN_APPLE) || stack.isOf(Items.GOLDEN_APPLE)) return 0;
+            var food = stack.get(DataComponentTypes.FOOD);
+            return food == null ? 0 : food.nutrition();
+        }));
+    }
+}
