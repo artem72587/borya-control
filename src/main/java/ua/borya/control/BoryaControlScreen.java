@@ -42,7 +42,8 @@ public final class BoryaControlScreen extends Screen {
             BoryaControlClient.restart();
         });
 
-        button("Боти та вибір", left, 33, 200, () -> client.setScreen(new BotListScreen(this)));
+        button("Боти та вибір", left, 33, 99, () -> client.setScreen(new BotListScreen(this)));
+        button("Дії бота", left + 101, 33, 99, () -> client.setScreen(new ActionsScreen(this)));
         button("Взяти контроль", right, 33, 200, BoryaControlClient::takeControl);
 
         // Ліва колонка: гравці
@@ -101,11 +102,6 @@ public final class BoryaControlScreen extends Screen {
         radius = field(radius, right + 134, 158, 66, "16");
         button("Відступ з " + config.retreatHp + " HP", right, 176, 130, () -> {
             config.retreatHp = config.retreatHp >= 14 ? 4 : config.retreatHp + 2;
-            BoryaControlClient.save();
-            clearAndInit();
-        });
-        button(config.warn ? "/msg: так" : "/msg: ні", right + 134, 176, 66, () -> {
-            config.warn = !config.warn;
             BoryaControlClient.save();
             clearAndInit();
         });

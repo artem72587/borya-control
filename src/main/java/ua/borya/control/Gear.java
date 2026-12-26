@@ -31,7 +31,7 @@ final class Gear {
         client.interactionManager.clickSlot(client.player.playerScreenHandler.syncId, slot, button, type, client.player);
     }
 
-    private static int best(ClientPlayerEntity self, ToDoubleFunction<ItemStack> score) {
+    static int best(ClientPlayerEntity self, ToDoubleFunction<ItemStack> score) {
         int found = -1;
         double top = 0;
         for (int i = 0; i < 36; i++) {
@@ -88,7 +88,7 @@ final class Gear {
     }
 
     /** Бере предмет у головну руку. */
-    private static boolean hold(MinecraftClient client, int index) {
+    static boolean hold(MinecraftClient client, int index) {
         ClientPlayerEntity self = client.player;
         if (index < 0) return false;
         if (index < 9) {
@@ -118,6 +118,27 @@ final class Gear {
             return stack.getItem() instanceof BowItem && arrows ? 2 : 0;
         });
         return hold(client, index);
+    }
+
+    static void look(ClientPlayerEntity self, net.minecraft.util.math.Vec3d point) {
+        var delta = point.subtract(self.getEyePos());
+        double flat = Math.sqrt(delta.x * delta.x + delta.z * delta.z);
+        self.setYaw((float) Math.toDegrees(Math.atan2(-delta.x, delta.z)));
+        self.setPitch((float) -Math.toDegrees(Math.atan2(delta.y, flat)));
+    }
+
+    /** Зілля лікування або регенерації; splash вибирає вибухове. */
+    static int healingPotion(ClientPlayerEntity self, boolean splash) {
+        return best(self, stack -> {
+            if (!stack.isOf(splash ? Items.SPLASH_POTION : Items.POTION)) return 0;
+            var contents = stack.get(DataComponentTypes.POTION_CONTENTS);
+            if (contents == null) return 0;
+            for (var effect : contents.getEffects()) {
+                if (effect.getEffectType().equals(net.minecraft.entity.effect.StatusEffects.INSTANT_HEALTH)) return 2;
+                if (effect.getEffectType().equals(net.minecraft.entity.effect.StatusEffects.REGENERATION)) return 1;
+            }
+            return 0;
+        });
     }
 
     static boolean holdFood(MinecraftClient client, boolean hurt) {

@@ -156,6 +156,10 @@ public final class BoryaControlClient implements ClientModInitializer {
         java.util.Set<String> friends = new java.util.LinkedHashSet<>(config.teammates);
         friends.addAll(bots.keySet());
         message.add("team", GSON.toJsonTree(friends));
+        message.add("say", GSON.toJsonTree(config.say));
+        message.addProperty("sellCommand", config.sellCommand);
+        message.addProperty("sellSlots", config.sellSlots);
+        message.addProperty("autoSell", config.autoSell);
         link.send(GSON.toJson(message));
         if (!type.equals("team")) lastMessage = "Надіслано: " + type + " " + argument;
     }

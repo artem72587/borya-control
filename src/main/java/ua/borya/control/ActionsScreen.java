@@ -1,0 +1,103 @@
+package ua.borya.control;
+
+import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.gui.widget.ButtonWidget;
+import net.minecraft.client.gui.widget.TextFieldWidget;
+import net.minecraft.text.Text;
+
+/** Заняття, команди сервера та вибір, про що бот пише. */
+final class ActionsScreen extends Screen {
+    private final Screen parent;
+    private TextFieldWidget craft, command, sell, slots;
+
+    ActionsScreen(Screen parent) {
+        super(Text.literal("Дії бота"));
+        this.parent = parent;
+    }
+
+    @Override
+    protected void init() {
+        Config config = BoryaControlClient.config;
+        int left = width / 2 - 155;
+
+        button("Підбирати речі", left, 18, 100, () -> BoryaControlClient.send("collect", ""));
+        button("Рибалити", left + 105, 18, 100, () -> BoryaControlClient.send("fish", ""));
+        button("Лутати скрині", left + 210, 18, 100, () -> BoryaControlClient.send("loot", ""));
+
+        craft = field(craft, left, 40, 205, "", "предмет і кількість: stick 8");
+        button("Скрафтити", left + 210, 40, 100, () -> {
+            if (!craft.getText().isBlank()) BoryaControlClient.send("craft", craft.getText().strip());
+        });
+
+        command = field(command, left, 62, 205, "", "/команда сервера");
+        button("Виконати", left + 210, 62, 100, () -> {
+            if (!command.getText().isBlank()) BoryaControlClient.send("command", command.getText().strip());
+        });
+        button("/home", left, 82, 100, () -> BoryaControlClient.send("command", "home"));
+        button("/spawn", left + 105, 82, 100, () -> BoryaControlClient.send("command", "spawn"));
+
+        sell = field(sell, left, 110, 150, config.sellCommand, "команда продажу");
+        slots = field(slots, left + 155, 110, 155, config.sellSlots, "слоти меню: 11,15");
+        button("Продати зараз", left, 130, 100, () -> {
+            save();
+            BoryaControlClient.send("sell", "");
+        });
+        button(config.autoSell ? "Автопродаж: так" : "Автопродаж: ні", left + 105, 130, 100, () -> {
+            config.autoSell = !config.autoSell;
+            save();
+            clearAndInit();
+        });
+
+        String[][] topics = {{"work", "Завдання"}, {"fight", "Бій"}, {"danger", "Небезпека"}, {"loot", "Здобич"}};
+        for (int i = 0; i < topics.length; i++) {
+            String id = topics[i][0];
+            String label = topics[i][1] + (config.say.contains(id) ? ": так" : ": ні");
+            button(label, left + i * 78, 172, 76, () -> {
+                if (!config.say.remove(id)) config.say.add(id);
+                save();
+                clearAndInit();
+            });
+        }
+        button("Назад", left + 105, 206, 100, this::close);
+    }
+
+    private void save() {
+        Config config = BoryaControlClient.config;
+        config.sellCommand = sell.getText().strip();
+        config.sellSlots = slots.getText().strip();
+        BoryaControlClient.save();
+        BoryaControlClient.send("team", "");
+    }
+
+    private void button(String label, int x, int y, int w, Runnable action) {
+        addDrawableChild(ButtonWidget.builder(Text.literal(label), b -> action.run())
+                .dimensions(x, y, w, 16).build());
+    }
+
+    private TextFieldWidget field(TextFieldWidget old, int x, int y, int w, String initial, String hint) {
+        TextFieldWidget widget = new TextFieldWidget(textRenderer, x, y, w, 16, Text.empty());
+        widget.setMaxLength(100);
+        widget.setText(old == null ? initial : old.getText());
+        widget.setPlaceholder(Text.literal(hint));
+        return addDrawableChild(widget);
+    }
+
+    @Override
+    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+        super.render(context, mouseX, mouseY, delta);
+        context.drawCenteredTextWithShadow(textRenderer, title, width / 2, 5, 0xFFFFFF);
+        context.drawCenteredTextWithShadow(textRenderer, "Про що бот пише вам у /msg:", width / 2, 158, 0xFFFFFF);
+        context.drawCenteredTextWithShadow(textRenderer, BoryaControlClient.lastMessage, width / 2, 192, 0xFFFF55);
+    }
+
+    @Override
+    public void close() {
+        client.setScreen(parent);
+    }
+
+    @Override
+    public boolean shouldPause() {
+        return false;
+    }
+}

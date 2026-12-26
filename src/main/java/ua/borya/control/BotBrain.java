@@ -38,6 +38,10 @@ final class BotBrain {
     /** команда Baritone, яку треба відновити після бою */
     private String resumeCommand = "";
     private UUID marked;
+    private Chores chore;
+    private long saidAt = -10_000;
+    private long potionAt = -10_000;
+    private long shieldUntil;
     private Vec3d zone;
     private double zoneRadius;
     private boolean paused;
@@ -71,6 +75,8 @@ final class BotBrain {
         resumeCommand = "";
         lastPath = "";
         task = "очікує";
+        if (chore != null) chore.reset(MinecraftClient.getInstance());
+        chore = null;
         release(MinecraftClient.getInstance());
         BaritoneBridge.execute("stop");
     }
@@ -82,6 +88,11 @@ final class BotBrain {
         config.teammates.clear();
         for (JsonElement name : message.getAsJsonArray("team")) config.teammates.add(name.getAsString());
 
+        config.say.clear();
+        for (JsonElement topic : message.getAsJsonArray("say")) config.say.add(topic.getAsString());
+        config.sellCommand = message.get("sellCommand").getAsString();
+        config.sellSlots = message.get("sellSlots").getAsString();
+        config.autoSell = message.get("autoSell").getAsBoolean();
         if (type.equals("team")) return "";
         if (type.equals("focus")) {
             stop();
@@ -99,7 +110,34 @@ final class BotBrain {
         }
         if (client.player == null || client.world == null) return "Бот не у світі";
 
-        return switch (type) {
+        String result = switch (type) {
+            case "collect" -> startChore(Chores.Kind.COLLECT, "підбирає речі");
+            case "fish" -> startChore(Chores.Kind.FISH, "рибалить");
+            case "sell" -> startChore(Chores.Kind.SELL, "продає");
+            case "loot" -> startChore(Chores.Kind.LOOT, "лутає скрині");
+            case "craft" -> {
+                String[] parts = arg.split("\\s+");
+                int count = 1;
+                try {
+                    if (parts.length > 1) count = Math.max(1, Integer.parseInt(parts[1]));
+                } catch (NumberFormatException e) {
+                    yield "Кількість - це число";
+                }
+                String started = startChore(Chores.Kind.CRAFT, "крафтить " + parts[0]);
+                if (!chore.wantItem(parts[0], count)) {
+                    stop();
+                    yield "Немає такого предмета: " + parts[0];
+                }
+                yield started;
+            }
+            case "command" -> {
+                String command = arg.replaceFirst("^/", "");
+                if (command.isEmpty() || command.matches("(?i)(l|log|login|reg|register)( .*)?")) {
+                    yield "Цю команду бот не виконує";
+                }
+                client.player.networkHandler.sendChatCommand(command);
+                yield "Виконано /" + command;
+            }
             case "attack" -> {
                 if (arg.isEmpty()) yield "Не вказано гравця";
                 if (isFriend(arg)) yield arg + " у тімейтах або власник, не атакую";
@@ -168,6 +206,16 @@ final class BotBrain {
             }
             default -> "Невідома команда: " + type;
         };
+        announce(client, "work", result);
+        return result;
+    }
+
+    private String startChore(Chores.Kind kind, String newTask) {
+        stop();
+        MinecraftClient client = MinecraftClient.getInstance();
+        chore = new Chores(kind, config, this::path, text -> announce(client, "loot", text));
+        task = newTask;
+        return "Бот " + newTask;
     }
 
     private String run(String command, String newTask) {
@@ -249,15 +297,31 @@ final class BotBrain {
             }
         }
 
+        Vec3d incoming = incoming(client, self, shooter);
+        if (incoming != null && self.getOffHandStack().isOf(Items.SHIELD)) shieldUntil = tick + 15;
+        if (tick < shieldUntil) {
+            if (incoming != null) {
+                if (!self.isBlocking() && self.isUsingItem() && self.getActiveHand() == Hand.MAIN_HAND) release(client);
+                eating = false;
+                look(self, incoming);
+                block(client, self);
+            }
+            if (self.isBlocking() && (shooter == null || self.distanceTo(shooter) > 4)) return;
+        }
+
         LivingEntity victim = choose(client, self, threats);
         if (victim != null) {
             interrupt(client);
             eating = false;
+            announce(client, "fight", "Б'юся: " + victim.getName().getString());
+            if (heal(client, self)) return;
             fight(client, self, victim, shooter);
             return;
         }
 
-        boolean hungry = self.getHungerManager().getFoodLevel() < 15;
+        if (heal(client, self)) return;
+        boolean hungry = self.getHungerManager().getFoodLevel() < 15
+                || self.getHealth() < 16 && self.getHungerManager().getFoodLevel() < 20;
         if ((hungry || eating) && (nearest == null || self.distanceTo(nearest) > 8) && eat(client, self, false)) return;
         if (interrupted) {
             interrupted = false;
@@ -267,6 +331,43 @@ final class BotBrain {
             if (!resumeCommand.isEmpty()) BaritoneBridge.execute(resumeCommand);
         }
         idle(client, self);
+    }
+
+    /** Точка, звідки летить стріла або от-от вистрілить стрілець. */
+    private Vec3d incoming(MinecraftClient client, ClientPlayerEntity self, LivingEntity shooter) {
+        for (Entity entity : client.world.getEntities()) {
+            if (!(entity instanceof net.minecraft.entity.projectile.PersistentProjectileEntity arrow)) continue;
+            Vec3d velocity = arrow.getVelocity();
+            Vec3d toSelf = self.getEyePos().subtract(arrow.getPos());
+            if (velocity.lengthSquared() > 0.25 && toSelf.lengthSquared() < 576
+                    && velocity.normalize().dotProduct(toSelf.normalize()) > 0.9) {
+                return arrow.getPos();
+            }
+        }
+        boolean drawing = shooter != null && shooter.isUsingItem() && self.distanceTo(shooter) > 4;
+        return drawing ? shooter.getEyePos() : null;
+    }
+
+    /** Зілля: вибухове під ноги або випити звичайне. */
+    private boolean heal(MinecraftClient client, ClientPlayerEntity self) {
+        if (self.getHealth() > 12 || tick - potionAt < 100 || self.isUsingItem()) return false;
+        int splash = Gear.healingPotion(self, true);
+        if (splash >= 0 && Gear.hold(client, splash)) {
+            potionAt = tick;
+            self.setPitch(90);
+            client.interactionManager.interactItem(self, Hand.MAIN_HAND);
+            return true;
+        }
+        int drink = Gear.healingPotion(self, false);
+        if (drink >= 0 && Gear.hold(client, drink)) {
+            potionAt = tick;
+            eating = true;
+            interrupted = true;
+            client.options.useKey.setPressed(true);
+            client.interactionManager.interactItem(self, Hand.MAIN_HAND);
+            return true;
+        }
+        return false;
     }
 
     /** Кого бити зараз, або null. */
@@ -376,6 +477,7 @@ final class BotBrain {
         if (interrupted) return;
         interrupted = true;
         release(client);
+        if (chore != null) chore.reset(client);
         BaritoneBridge.execute("stop");
         lastPath = "";
     }
@@ -383,6 +485,15 @@ final class BotBrain {
     /** Дії без ворогів: тримаємося підопічного або зони. */
     private void idle(MinecraftClient client, ClientPlayerEntity self) {
         if (self.isUsingItem()) release(client);
+        if (chore != null) {
+            chore.tick(client);
+            if (chore.done()) {
+                chore = null;
+                task = "очікує";
+                BaritoneBridge.execute("stop");
+            }
+            return;
+        }
         if (combat == Combat.PROTECT || combat == Combat.ATTACK) {
             AbstractClientPlayerEntity player = findPlayer(client, target);
             if (player == null) path("follow player " + target);
@@ -482,16 +593,24 @@ final class BotBrain {
 
     /** Приватне повідомлення власнику та тому, кого бот захищає. */
     private void warn(MinecraftClient client, String text) {
-        if (!config.warn || tick - warnedAt < 200) return;
+        if (!config.say.contains("danger") || tick - warnedAt < 200) return;
         warnedAt = tick;
-        String self = client.getSession().getUsername();
         List<String> names = new ArrayList<>();
         names.add(owner);
         if (combat == Combat.PROTECT && !target.equalsIgnoreCase(owner)) names.add(target);
-        for (String name : names) {
-            if (name.matches("[A-Za-z0-9_]{1,16}") && !name.equalsIgnoreCase(self)) {
-                client.player.networkHandler.sendChatCommand("msg " + name + " " + text);
-            }
+        for (String name : names) whisper(client, name, text);
+    }
+
+    private void announce(MinecraftClient client, String topic, String text) {
+        if (!config.say.contains(topic) || text.isEmpty() || tick - saidAt < 100) return;
+        saidAt = tick;
+        whisper(client, owner, text);
+    }
+
+    private static void whisper(MinecraftClient client, String name, String text) {
+        if (client.player != null && name.matches("[A-Za-z0-9_]{1,16}")
+                && !name.equalsIgnoreCase(client.getSession().getUsername())) {
+            client.player.networkHandler.sendChatCommand("msg " + name + " " + text);
         }
     }
 

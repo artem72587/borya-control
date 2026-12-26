@@ -20,8 +20,11 @@ public final class Config {
     public int port = 25599;
     /** з якого HP бот відступає (20 = повне) */
     public int retreatHp = 8;
-    /** чи писати /msg про небезпеку */
-    public boolean warn = true;
+    /** про що бот пише власнику: work, fight, danger, loot */
+    public Set<String> say = new LinkedHashSet<>(java.util.List.of("danger"));
+    public String sellCommand = "";
+    public String sellSlots = "";
+    public boolean autoSell = false;
     public Set<String> teammates = new LinkedHashSet<>();
 
     public static Config load(Path file) {
@@ -38,6 +41,9 @@ public final class Config {
         if (config.host == null || config.host.isBlank()) config.host = "127.0.0.1";
         if (config.port < 1 || config.port > 65535) config.port = 25599;
         if (config.teammates == null) config.teammates = new LinkedHashSet<>();
+        if (config.say == null) config.say = new LinkedHashSet<>();
+        if (config.sellCommand == null) config.sellCommand = "";
+        if (config.sellSlots == null) config.sellSlots = "";
         return config;
     }
 
