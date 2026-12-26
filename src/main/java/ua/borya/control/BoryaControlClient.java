@@ -160,6 +160,7 @@ public final class BoryaControlClient implements ClientModInitializer {
         message.addProperty("sellCommand", config.sellCommand);
         message.addProperty("sellSlots", config.sellSlots);
         message.addProperty("autoSell", config.autoSell);
+        message.addProperty("clanTag", config.clanTag);
         link.send(GSON.toJson(message));
         if (!type.equals("team")) lastMessage = "Надіслано: " + type + " " + argument;
     }

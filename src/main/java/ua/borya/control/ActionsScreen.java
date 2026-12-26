@@ -9,7 +9,7 @@ import net.minecraft.text.Text;
 /** Заняття, команди сервера та вибір, про що бот пише. */
 final class ActionsScreen extends Screen {
     private final Screen parent;
-    private TextFieldWidget craft, command, sell, slots;
+    private TextFieldWidget craft, command, sell, slots, clan;
 
     ActionsScreen(Screen parent) {
         super(Text.literal("Дії бота"));
@@ -49,11 +49,17 @@ final class ActionsScreen extends Screen {
             clearAndInit();
         });
 
+        clan = field(clan, left + 105, 82 + 68, 100, config.clanTag, "тег клану");
+        button("Зберегти клан", left + 210, 150, 100, () -> {
+            save();
+            BoryaControlClient.lastMessage = "Клан збережено";
+        });
+
         String[][] topics = {{"work", "Завдання"}, {"fight", "Бій"}, {"danger", "Небезпека"}, {"loot", "Здобич"}};
         for (int i = 0; i < topics.length; i++) {
             String id = topics[i][0];
             String label = topics[i][1] + (config.say.contains(id) ? ": так" : ": ні");
-            button(label, left + i * 78, 172, 76, () -> {
+            button(label, left + i * 78, 180, 76, () -> {
                 if (!config.say.remove(id)) config.say.add(id);
                 save();
                 clearAndInit();
@@ -66,6 +72,7 @@ final class ActionsScreen extends Screen {
         Config config = BoryaControlClient.config;
         config.sellCommand = sell.getText().strip();
         config.sellSlots = slots.getText().strip();
+        config.clanTag = clan.getText().strip();
         BoryaControlClient.save();
         BoryaControlClient.send("team", "");
     }
@@ -87,8 +94,8 @@ final class ActionsScreen extends Screen {
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         super.render(context, mouseX, mouseY, delta);
         context.drawCenteredTextWithShadow(textRenderer, title, width / 2, 5, 0xFFFFFF);
-        context.drawCenteredTextWithShadow(textRenderer, "Про що бот пише вам у /msg:", width / 2, 158, 0xFFFFFF);
-        context.drawCenteredTextWithShadow(textRenderer, BoryaControlClient.lastMessage, width / 2, 192, 0xFFFF55);
+        context.drawCenteredTextWithShadow(textRenderer, "Про що бот пише вам у /msg:", width / 2, 169, 0xFFFFFF);
+        context.drawCenteredTextWithShadow(textRenderer, BoryaControlClient.lastMessage, width / 2, 197, 0xFFFF55);
     }
 
     @Override

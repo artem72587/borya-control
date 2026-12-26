@@ -141,6 +141,24 @@ final class Gear {
         });
     }
 
+    static int count(ClientPlayerEntity self, net.minecraft.item.Item item) {
+        return best(self, stack -> stack.isOf(item) ? 1 : 0);
+    }
+
+    /** Звичайне або вибухове зілля з вказаним ефектом. */
+    static int potion(ClientPlayerEntity self, net.minecraft.registry.entry.RegistryEntry<net.minecraft.entity.effect.StatusEffect> wanted,
+                      boolean splash) {
+        return best(self, stack -> {
+            if (!stack.isOf(splash ? Items.SPLASH_POTION : Items.POTION)) return 0;
+            var contents = stack.get(DataComponentTypes.POTION_CONTENTS);
+            if (contents == null) return 0;
+            for (var effect : contents.getEffects()) {
+                if (effect.getEffectType().equals(wanted)) return 1 + effect.getAmplifier();
+            }
+            return 0;
+        });
+    }
+
     static boolean holdFood(MinecraftClient client, boolean hurt) {
         return hold(client, best(client.player, stack -> {
             if (stack.isOf(Items.ROTTEN_FLESH) || stack.isOf(Items.SPIDER_EYE) || stack.isOf(Items.PUFFERFISH)

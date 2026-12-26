@@ -8,6 +8,7 @@ import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.ai.RangedAttackMob;
+import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.entity.mob.CreeperEntity;
 import net.minecraft.entity.mob.EndermanEntity;
 import net.minecraft.entity.mob.Monster;
@@ -42,6 +43,12 @@ final class BotBrain {
     private long saidAt = -10_000;
     private long potionAt = -10_000;
     private long shieldUntil;
+    private int deadTicks;
+    private LivingEntity lastVictim;
+    private Vec3d lootAt;
+    private long lootUntil;
+    private boolean returning;
+    private boolean backing;
     private Vec3d zone;
     private double zoneRadius;
     private boolean paused;
@@ -75,6 +82,10 @@ final class BotBrain {
         resumeCommand = "";
         lastPath = "";
         task = "очікує";
+        lastVictim = null;
+        lootAt = null;
+        returning = false;
+        backing(MinecraftClient.getInstance(), false);
         if (chore != null) chore.reset(MinecraftClient.getInstance());
         chore = null;
         release(MinecraftClient.getInstance());
@@ -93,6 +104,7 @@ final class BotBrain {
         config.sellCommand = message.get("sellCommand").getAsString();
         config.sellSlots = message.get("sellSlots").getAsString();
         config.autoSell = message.get("autoSell").getAsBoolean();
+        config.clanTag = message.get("clanTag").getAsString();
         if (type.equals("team")) return "";
         if (type.equals("focus")) {
             stop();
@@ -228,7 +240,17 @@ final class BotBrain {
     }
 
     private boolean isFriend(String name) {
-        return name.equalsIgnoreCase(owner) || config.isTeammate(name);
+        if (name.equalsIgnoreCase(owner) || config.isTeammate(name)) return true;
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.world == null || client.player == null) return false;
+        AbstractClientPlayerEntity player = findPlayer(client, name);
+        if (player != null && client.player.isTeammate(player)) return true;
+        if (config.clanTag.isBlank()) return false;
+        String tag = config.clanTag.toLowerCase();
+        if (player != null && player.getDisplayName().getString().toLowerCase().contains(tag)) return true;
+        var entry = client.getNetworkHandler() == null ? null : client.getNetworkHandler().getPlayerListEntry(name);
+        return entry != null && entry.getDisplayName() != null
+                && entry.getDisplayName().getString().toLowerCase().contains(tag);
     }
 
     private static AbstractClientPlayerEntity findPlayer(MinecraftClient client, String name) {
@@ -246,12 +268,28 @@ final class BotBrain {
     void tick(MinecraftClient client) {
         ClientPlayerEntity self = client.player;
         if (self == null || client.world == null || client.interactionManager == null) return;
-        if (!self.isAlive()) {
-            if (isBusy()) stop();
-            return;
-        }
         if (manual) return;
         tick++;
+        if (!self.isAlive()) {
+            if (deadTicks++ == 0) {
+                release(client);
+                backing(client, false);
+                BaritoneBridge.execute("stop");
+                if (chore != null) chore.reset(client);
+                lastPath = "";
+                retreating = false;
+                eating = false;
+                lootAt = null;
+                lastVictim = null;
+                interrupted = true;
+                announce(client, "danger", "Я загинув, відроджуюсь.");
+            } else if (deadTicks % 40 == 0) {
+                self.requestRespawn();
+                client.setScreen(null);
+            }
+            return;
+        }
+        deadTicks = 0;
 
         List<LivingEntity> threats = new ArrayList<>();
         for (Entity entity : client.world.getEntities()) {
@@ -280,22 +318,27 @@ final class BotBrain {
         if (paused) return;
 
         boolean threatened = nearest != null && (self.distanceTo(nearest) < 8 || shooter != null);
-        if (!retreating && (health <= config.retreatHp && (threatened || isBusy()) || danger.equals("висока"))) {
+        boolean totem = self.getOffHandStack().isOf(Items.TOTEM_OF_UNDYING);
+        boolean supplies = hasHealing(self);
+        if (!retreating && (threatened && (health <= config.retreatHp && !supplies || health <= 4 && !totem))) {
             retreating = true;
             interrupt(client);
             warn(client, "У мене мало HP (" + Math.round(health) + "), небезпека! Не можу продовжувати, відступаю. Бережися!");
         }
         if (retreating) {
             boolean safe = nearest == null || self.distanceTo(nearest) > 12;
-            if (health >= config.retreatHp + 6 && !danger.equals("висока")) {
+            if (health >= config.retreatHp + 6 || supplies && health > 4) {
                 retreating = false;
                 release(client);
                 warn(client, "Відновився, повертаюся до роботи.");
             } else {
+                if (consume(client, self, nearest, health)) return;
                 retreat(client, self, nearest, safe);
                 return;
             }
         }
+
+        if (consume(client, self, nearest, health)) return;
 
         Vec3d incoming = incoming(client, self, shooter);
         if (incoming != null && self.getOffHandStack().isOf(Items.SHIELD)) shieldUntil = tick + 15;
@@ -314,12 +357,11 @@ final class BotBrain {
             interrupt(client);
             eating = false;
             announce(client, "fight", "Б'юся: " + victim.getName().getString());
-            if (heal(client, self)) return;
+            lastVictim = victim;
             fight(client, self, victim, shooter);
             return;
         }
 
-        if (heal(client, self)) return;
         boolean hungry = self.getHungerManager().getFoodLevel() < 15
                 || self.getHealth() < 16 && self.getHungerManager().getFoodLevel() < 20;
         if ((hungry || eating) && (nearest == null || self.distanceTo(nearest) > 8) && eat(client, self, false)) return;
@@ -330,6 +372,7 @@ final class BotBrain {
             lastPath = "";
             if (!resumeCommand.isEmpty()) BaritoneBridge.execute(resumeCommand);
         }
+        if (afterKill(client, self)) return;
         idle(client, self);
     }
 
@@ -348,24 +391,135 @@ final class BotBrain {
         return drawing ? shooter.getEyePos() : null;
     }
 
-    /** Зілля: вибухове під ноги або випити звичайне. */
-    private boolean heal(MinecraftClient client, ClientPlayerEntity self) {
-        if (self.getHealth() > 12 || tick - potionAt < 100 || self.isUsingItem()) return false;
-        int splash = Gear.healingPotion(self, true);
-        if (splash >= 0 && Gear.hold(client, splash)) {
-            potionAt = tick;
-            self.setPitch(90);
-            client.interactionManager.interactItem(self, Hand.MAIN_HAND);
-            return true;
+    private static boolean hasHealing(ClientPlayerEntity self) {
+        return Gear.count(self, Items.GOLDEN_APPLE) >= 0 || Gear.count(self, Items.ENCHANTED_GOLDEN_APPLE) >= 0
+                || Gear.healingPotion(self, true) >= 0 || Gear.healingPotion(self, false) >= 0;
+    }
+
+    /**
+     * Їсть або п'є. Поки предмет використовується, бот не міняє слот і не б'є.
+     * @return true, якщо цей тік зайнятий лікуванням
+     */
+    private boolean consume(MinecraftClient client, ClientPlayerEntity self, LivingEntity nearest, float health) {
+        boolean close = nearest != null && self.distanceTo(nearest) < 6;
+        if (eating) {
+            if (self.isUsingItem() && self.getActiveHand() == Hand.MAIN_HAND) {
+                client.options.useKey.setPressed(true);
+                if (close) {
+                    look(self, nearest.getEyePos());
+                    backing(client, safeBehind(client, self));
+                } else {
+                    backing(client, false);
+                }
+                return true;
+            }
+            eating = false;
+            backing(client, false);
+            release(client);
+            return false;
         }
-        int drink = Gear.healingPotion(self, false);
-        if (drink >= 0 && Gear.hold(client, drink)) {
-            potionAt = tick;
-            eating = true;
-            interrupted = true;
-            client.options.useKey.setPressed(true);
-            client.interactionManager.interactItem(self, Hand.MAIN_HAND);
-            return true;
+        int food = self.getHungerManager().getFoodLevel();
+        boolean boss = lastVictim != null && lastVictim.isAlive() && lastVictim.getMaxHealth() > 40;
+
+        if (health <= 14 && tick - potionAt >= 40) {
+            int splash = Gear.healingPotion(self, true);
+            if (splash >= 0 && throwAtFeet(client, self, splash)) return true;
+        }
+        if (health <= 14) {
+            int apple = Gear.count(self, Items.ENCHANTED_GOLDEN_APPLE);
+            if (apple < 0 || health > 8) apple = Gear.count(self, Items.GOLDEN_APPLE);
+            if (apple >= 0 && !self.hasStatusEffect(StatusEffects.REGENERATION)) return start(client, self, apple);
+            int drink = Gear.healingPotion(self, false);
+            if (drink >= 0 && tick - potionAt >= 40) return start(client, self, drink);
+        }
+        if (boss && !self.hasStatusEffect(StatusEffects.STRENGTH)) {
+            int splash = Gear.potion(self, StatusEffects.STRENGTH, true);
+            if (splash >= 0 && tick - potionAt >= 40 && throwAtFeet(client, self, splash)) return true;
+            int drink = Gear.potion(self, StatusEffects.STRENGTH, false);
+            if (drink >= 0) return start(client, self, drink);
+        }
+        if ((food <= 14 || health < 16 && food < 20) && Gear.holdFood(client, false)) {
+            return start(client, self, self.getInventory().selectedSlot);
+        }
+        return false;
+    }
+
+    private boolean throwAtFeet(MinecraftClient client, ClientPlayerEntity self, int index) {
+        release(client);
+        if (!Gear.hold(client, index)) return false;
+        potionAt = tick;
+        self.setPitch(90);
+        client.interactionManager.interactItem(self, Hand.MAIN_HAND);
+        return true;
+    }
+
+    private boolean start(MinecraftClient client, ClientPlayerEntity self, int index) {
+        release(client);
+        if (!Gear.hold(client, index)) return false;
+        if (!lastPath.isEmpty()) {
+            BaritoneBridge.execute("stop");
+            lastPath = "";
+        }
+        interrupted = true;
+        eating = true;
+        potionAt = tick;
+        client.options.useKey.setPressed(true);
+        client.interactionManager.interactItem(self, Hand.MAIN_HAND);
+        return true;
+    }
+
+    private void backing(MinecraftClient client, boolean on) {
+        if (client.options == null || !on && !backing) return;
+        backing = on;
+        client.options.backKey.setPressed(on);
+    }
+
+    /** Чи є за спиною тверда підлога. */
+    private static boolean safeBehind(MinecraftClient client, ClientPlayerEntity self) {
+        Vec3d look = self.getRotationVec(1.0f).multiply(1, 0, 1).normalize();
+        var behind = net.minecraft.util.math.BlockPos.ofFloored(self.getPos().subtract(look.multiply(1.5)));
+        var below = client.world.getBlockState(behind.down());
+        return !below.isAir() && below.getFluidState().isEmpty();
+    }
+
+    /** Після перемоги: зібрати здобич і повернутися до власника або підопічного. */
+    private boolean afterKill(MinecraftClient client, ClientPlayerEntity self) {
+        if (lastVictim != null && !lastVictim.isAlive()) {
+            lootAt = lastVictim.getPos();
+            lootUntil = tick + 160;
+            returning = true;
+            announce(client, "fight", "Переміг: " + lastVictim.getName().getString());
+            lastVictim = null;
+            if (combat == Combat.MARK || combat == Combat.ATTACK) {
+                combat = Combat.PROTECT;
+                target = owner;
+                task = "повертається до " + owner;
+            }
+        }
+        if (lootAt != null) {
+            Entity drop = null;
+            for (Entity entity : client.world.getEntities()) {
+                if (entity instanceof net.minecraft.entity.ItemEntity && entity.getPos().distanceTo(lootAt) < 8
+                        && (drop == null || self.squaredDistanceTo(entity) < self.squaredDistanceTo(drop))) {
+                    drop = entity;
+                }
+            }
+            // предмети з'являються не одразу, тому трохи чекаємо
+            if (tick < lootUntil && (drop != null || tick < lootUntil - 130)
+                    && self.getInventory().getEmptySlot() >= 0) {
+                if (drop != null) path("goto " + drop.getBlockX() + " " + drop.getBlockY() + " " + drop.getBlockZ());
+                return true;
+            }
+            lootAt = null;
+            lastPath = "";
+        }
+        if (returning) {
+            returning = false;
+            // копання, ферма тощо вже відновлені; інакше йдемо до власника
+            if (combat == Combat.NONE && chore == null && resumeCommand.isEmpty()) {
+                path("follow player " + owner);
+                resumeCommand = "follow player " + owner;
+            }
         }
         return false;
     }
@@ -418,6 +572,17 @@ final class BotBrain {
 
         boolean ready = self.getAttackCooldownProgress(0.0f) >= 1.0f;
         if (inReach(self, victim) && visible) {
+            if (!lastPath.isEmpty()) {
+                BaritoneBridge.execute("stop");
+                lastPath = "";
+            }
+            boolean boss = victim.getMaxHealth() > 40;
+            if (boss && self.isOnGround() && self.getAttackCooldownProgress(0.0f) > 0.5f) {
+                self.setSprinting(false);
+                self.jump();
+            }
+            // по босу б'ємо в падінні: критичний удар
+            if (boss && self.getVelocity().y > 0) ready = false;
             if (self.isBlocking() || self.isUsingItem()) {
                 if (ready) release(client);
                 return;

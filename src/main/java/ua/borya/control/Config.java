@@ -25,6 +25,8 @@ public final class Config {
     public String sellCommand = "";
     public String sellSlots = "";
     public boolean autoSell = false;
+    /** тег клану в ніку/табі, напр. [ABC] */
+    public String clanTag = "";
     public Set<String> teammates = new LinkedHashSet<>();
 
     public static Config load(Path file) {
@@ -44,6 +46,7 @@ public final class Config {
         if (config.say == null) config.say = new LinkedHashSet<>();
         if (config.sellCommand == null) config.sellCommand = "";
         if (config.sellSlots == null) config.sellSlots = "";
+        if (config.clanTag == null) config.clanTag = "";
         return config;
     }
 
