@@ -65,6 +65,10 @@ final class BotBrain {
     private boolean surrounded;
     private boolean diedProtecting;
     private int hits;
+    private String giveTo = "";
+    private String giveWhat = "";
+    private long giveAt;
+    private long fetchUntil;
     /** ніки всіх ботів, щоб кожен мав своє місце */
     private final List<String> squad = new ArrayList<>();
     private final int[] minedBase = new int[3];
@@ -163,6 +167,18 @@ final class BotBrain {
             org.lwjgl.glfw.GLFW.glfwRestoreWindow(window);
             org.lwjgl.glfw.GLFW.glfwFocusWindow(window);
             return "Вікно " + client.getSession().getUsername() + " відкрито";
+        }
+        // обмін речами не перебиває поточне завдання
+        if (type.equals("give")) {
+            String[] p = arg.split(" ");
+            giveTo = p[0];
+            giveWhat = p[1];
+            giveAt = 0;
+            return "";
+        }
+        if (type.equals("fetch")) {
+            fetchUntil = tick + 120;
+            return "";
         }
         if (type.equals("assist")) {
             if (manual || !config.autoDefend) return "";
@@ -768,6 +784,48 @@ final class BotBrain {
         drove = true;
     }
 
+    /** Повертається до товариша, дивиться на нього і за кілька тіків кидає річ. */
+    private boolean give(MinecraftClient client, ClientPlayerEntity self) {
+        if (giveTo.isEmpty()) return false;
+        var mate = findPlayer(client, giveTo);
+        if (mate == null || self.distanceTo(mate) > 6 || !self.canSee(mate) || self.isUsingItem()
+                || self.currentScreenHandler != self.playerScreenHandler) {
+            giveTo = "";
+            return false;
+        }
+        if (!lastPath.isEmpty()) {
+            BaritoneBridge.execute("stop");
+            lastPath = "";
+        }
+        look(self, mate.getEntityPos().add(0, 0.4, 0));
+        if (giveAt == 0) {
+            giveAt = tick + 5;
+        } else if (tick >= giveAt) {
+            Share.drop(client, giveWhat);
+            JsonObject gave = new JsonObject();
+            gave.addProperty("type", "gave");
+            gave.addProperty("to", giveTo);
+            BoryaControlClient.reply(gave);
+            giveTo = "";
+        }
+        return true;
+    }
+
+    /** Підбирає те, що кинув товариш. */
+    private boolean fetch(MinecraftClient client, ClientPlayerEntity self) {
+        if (tick >= fetchUntil || self.getInventory().getEmptySlot() < 0) return false;
+        Entity nearest = null;
+        for (Entity entity : client.world.getEntities()) {
+            if (entity instanceof net.minecraft.entity.ItemEntity && self.distanceTo(entity) < 7
+                    && (nearest == null || self.squaredDistanceTo(entity) < self.squaredDistanceTo(nearest))) {
+                nearest = entity;
+            }
+        }
+        if (nearest == null) return false;
+        path("goto " + nearest.getBlockX() + " " + nearest.getBlockY() + " " + nearest.getBlockZ());
+        return true;
+    }
+
     private void think(MinecraftClient client) {
         ClientPlayerEntity self = client.player;
         if (self == null || client.world == null || client.interactionManager == null) return;
@@ -909,6 +967,7 @@ final class BotBrain {
             }
         }
         if (afterKill(client, self)) return;
+        if (give(client, self) || fetch(client, self)) return;
         idle(client, self);
         unstick(client, self);
         separate(client, self);
@@ -1414,6 +1473,15 @@ final class BotBrain {
         status.addProperty("name", client.getSession().getUsername());
         status.addProperty("hp", client.player == null ? "-" : String.valueOf(Math.round(client.player.getHealth())));
         status.addProperty("task", text);
+        boolean busy = manual || retreating || lastVictim != null && lastVictim.isAlive();
+        if (client.player != null && client.player.isAlive() && !busy) {
+            var need = new com.google.gson.JsonArray();
+            Share.needs(client.player).forEach(need::add);
+            status.add("need", need);
+            var spare = new com.google.gson.JsonArray();
+            Share.spare(client.player).forEach(spare::add);
+            status.add("spare", spare);
+        }
         int[] ores = minedSinceJoin(client);
         if (ores != null) {
             var array = new com.google.gson.JsonArray();

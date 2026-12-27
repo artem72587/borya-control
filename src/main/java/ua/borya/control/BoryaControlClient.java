@@ -27,6 +27,35 @@ public final class BoryaControlClient implements ClientModInitializer {
     /** кому йдуть команди; порожньо = всім */
     static final java.util.Set<String> selected = new java.util.LinkedHashSet<>();
     static boolean scheduleRunning;
+    private static final java.util.Map<String, java.util.List<String>> spares = new java.util.HashMap<>();
+    private static final java.util.Map<String, Long> shared = new java.util.HashMap<>();
+
+    /** Бот просить те, чого бракує; шукаємо, хто має зайве. */
+    private static void share(String name, JsonObject status) {
+        spares.put(name, strings(status, "spare"));
+        if (!config.share) return;
+        long now = System.currentTimeMillis();
+        dropStale();
+        for (String need : strings(status, "need")) {
+            if (now < shared.getOrDefault(name + " " + need, 0L)) continue;
+            var donors = new java.util.ArrayList<>(bots.keySet().stream()
+                    .filter(d -> !d.equalsIgnoreCase(name) && spares.getOrDefault(d, java.util.List.of()).contains(need)
+                            && now >= shared.getOrDefault("donor " + d, 0L)).toList());
+            if (donors.isEmpty()) continue;
+            java.util.Collections.shuffle(donors);
+            String donor = donors.get(0);
+            shared.put(name + " " + need, now + 8000);
+            shared.put("donor " + donor, now + 4000);
+            sendTo(donor, "give", name + " " + need);
+            return;
+        }
+    }
+
+    private static java.util.List<String> strings(JsonObject object, String key) {
+        var result = new java.util.ArrayList<String>();
+        if (object.has(key)) object.getAsJsonArray(key).forEach(e -> result.add(e.getAsString()));
+        return result;
+    }
     private static long statsIgnoreUntil;
 
     /** Додає приріст від бота, тож перезахід бота не обнуляє підсумок. */
@@ -312,7 +341,8 @@ public final class BoryaControlClient implements ClientModInitializer {
         message.addProperty("weapon", config.weapon);
         message.add("noBreak", GSON.toJsonTree(config.noBreak));
         link.send(GSON.toJson(message));
-        if (!type.equals("team") && !type.equals("assist")) lastMessage = "Надіслано: " + type + " " + argument;
+        if (!type.equals("team") && !type.equals("assist") && !type.equals("give")
+                && !type.equals("fetch")) lastMessage = "Надіслано: " + type + " " + argument;
     }
 
     private static void receive(String line) {
@@ -332,11 +362,15 @@ public final class BoryaControlClient implements ClientModInitializer {
                     lastMessage = result;
                 }
             } else if (type.equals("status")) {
+                share(message.get("name").getAsString(), message);
+
                 if (message.has("mined")) {
                     count(message.get("name").getAsString(), message.getAsJsonArray("mined"));
                 }
                 bots.put(message.get("name").getAsString(), new BotInfo(message.get("hp").getAsString(),
                         message.get("task").getAsString(), System.currentTimeMillis()));
+            } else if (type.equals("gave")) {
+                sendTo(message.get("to").getAsString(), "fetch", "");
             } else if (type.equals("tpa")) {
                 if (config.autoAccept) accepts.add(message.get("name").getAsString());
             } else if (type.equals("help")) {

@@ -37,6 +37,8 @@ public final class Config {
     public boolean chatOrders = true;
     /** бот запам'ятовує власника між запусками */
     public String owner = "";
+    /** боти діляться їжею та спорядженням */
+    public boolean share = true;
     /** нік бота -> {залізо, алмази, незерит, останні три значення від бота} */
     public java.util.Map<String, int[]> stats = new java.util.TreeMap<>();
     /** кроки тіні-задачі */
