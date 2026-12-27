@@ -50,6 +50,10 @@ final class ScheduleScreen extends Screen {
             clearAndInit();
         });
         button("Назад", left + 160, 196, 150, this::close);
+        button("Цикл шахти (залізо й алмази)", left, 212, 310, () -> {
+            BoryaControlClient.scheduleRunning = false;
+            BoryaControlClient.send("macro", "once\nminecycle");
+        });
     }
 
     private void add(String order) {
@@ -82,7 +86,7 @@ final class ScheduleScreen extends Screen {
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         super.render(context, mouseX, mouseY, delta);
         context.drawCenteredTextWithShadow(textRenderer, title, width / 2, 5, 0xFFFFFFFF);
-        context.drawCenteredTextWithShadow(textRenderer, BoryaControlClient.lastMessage, width / 2, 228, 0xFFFFFF55);
+        context.drawCenteredTextWithShadow(textRenderer, BoryaControlClient.lastMessage, width / 2, 230, 0xFFFFFF55);
     }
 
     @Override

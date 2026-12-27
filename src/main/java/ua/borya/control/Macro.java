@@ -22,7 +22,7 @@ import java.util.function.Consumer;
 
 /**
  * Виконує записані кроки: goto x y z | use x y z сторона px py pz | break x y z px py pz |
- * place x y z блок | take предмет n | put предмет n | close | cmd команда | wait секунди
+ * place x y z блок | take предмет n | put предмет n | close | cmd команда | wait секунди | minecycle
  */
 final class Macro {
     private final List<String> steps;
@@ -38,6 +38,7 @@ final class Macro {
     private int skipped;
     private int deferred;
     private boolean started;
+    private MineCycle cycle;
 
     Macro(List<String> steps, boolean loop, Config config, Consumer<String> path, Consumer<BlockPos> dig,
           Consumer<String> report) {
@@ -55,6 +56,7 @@ final class Macro {
         timer = 0;
         moved = 0;
         started = false;
+        if (cycle != null) cycle.reset();
     }
 
     private void next() {
@@ -101,6 +103,13 @@ final class Macro {
         ScreenHandler handler = self.currentScreenHandler;
         boolean open = handler != self.playerScreenHandler;
         switch (p[0]) {
+            case "minecycle" -> {
+                if (cycle == null) cycle = new MineCycle(config, path, report);
+                if (cycle.tick(client)) {
+                    cycle = null;
+                    next();
+                }
+            }
             case "wait" -> {
                 wait = Math.max(1, Integer.parseInt(p[1])) * 20;
                 pc++;
