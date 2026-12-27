@@ -256,6 +256,7 @@ public final class BoryaControlClient implements ClientModInitializer {
             }
             if (config.mode == Config.Mode.CONTROLLER) controllerTick(client);
             if (config.mode == Config.Mode.BOT) {
+                Raid.tick(client, brain);
                 brain.tick(client);
                 if (++ticks % 10 == 0 && link != null) link.send(GSON.toJson(brain.status(client)));
             }
@@ -272,6 +273,7 @@ public final class BoryaControlClient implements ClientModInitializer {
         net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.GAME.register((text, overlay) -> {
             if (config.mode == Config.Mode.BOT && !overlay) {
                 brain.chat(MinecraftClient.getInstance(), null, text.getString());
+                Raid.chat(MinecraftClient.getInstance(), brain, text.getString());
             }
         });
         net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.CHAT.register(
@@ -279,6 +281,7 @@ public final class BoryaControlClient implements ClientModInitializer {
                     if (config.mode == Config.Mode.BOT) {
                         brain.chat(MinecraftClient.getInstance(), sender == null ? null : sender.name(),
                                 text.getString());
+                        Raid.chat(MinecraftClient.getInstance(), brain, text.getString());
                     }
                 });
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> closeLink());
@@ -296,6 +299,7 @@ public final class BoryaControlClient implements ClientModInitializer {
     }
 
     static void restart() {
+        Raid.cancel();
         boolean wasActive = link != null && brain.isBusy();
         closeLink();
         if (wasActive) brain.stop();
@@ -370,6 +374,8 @@ public final class BoryaControlClient implements ClientModInitializer {
                 String to = message.get("to").getAsString();
                 String self = MinecraftClient.getInstance().getSession().getUsername();
                 if (!to.isEmpty() && java.util.Arrays.stream(to.split(",")).noneMatch(self::equalsIgnoreCase)) return;
+                // наказ власника скасовує запланований захист бази
+                if (!type.equals("team") && !type.equals("assist")) Raid.cancel();
                 String result = brain.handle(MinecraftClient.getInstance(), message);
                 if (!result.isEmpty()) {
                     JsonObject reply = new JsonObject();
