@@ -26,6 +26,21 @@ final class AreaScreen extends Screen {
         button("Скопати", left + 160, 94, 150, () -> start(true));
         button("Зупинити", left, 116, 150, () -> BoryaControlClient.send("stop", ""));
         button("Назад", left + 160, 116, 150, this::close);
+        button("Кут 1: куди дивлюсь", left, 140, 150, () -> Recorder.setCorner(1));
+        button("Кут 2: куди дивлюсь", left + 160, 140, 150, () -> Recorder.setCorner(2));
+        button("Кут 1: де стою", left, 162, 150, () -> stand(1));
+        button("Кут 2: де стою", left + 160, 162, 150, () -> stand(2));
+        button("Прибрати виділення", left + 80, 184, 150, () -> {
+            Recorder.corner1 = null;
+            Recorder.corner2 = null;
+        });
+    }
+
+    private void stand(int number) {
+        if (client.player == null) return;
+        BlockPos pos = client.player.getBlockPos().down();
+        if (number == 1) Recorder.corner1 = pos;
+        else Recorder.corner2 = pos;
     }
 
     private void start(boolean dig) {
@@ -96,7 +111,7 @@ final class AreaScreen extends Screen {
         context.drawCenteredTextWithShadow(textRenderer, "Кут 1: " + corner(Recorder.corner1)
                 + "   Кут 2: " + corner(Recorder.corner2) + "   (клавіша J)", width / 2, 30, 0xFFFFFFFF);
         context.drawCenteredTextWithShadow(textRenderer, "Висота 0 - рівно між кутами", width / 2, 50, 0xFFAAAAAA);
-        context.drawCenteredTextWithShadow(textRenderer, BoryaControlClient.lastMessage, width / 2, 144, 0xFFFFFF55);
+        context.drawCenteredTextWithShadow(textRenderer, BoryaControlClient.lastMessage, width / 2, 208, 0xFFFFFF55);
     }
 
     @Override

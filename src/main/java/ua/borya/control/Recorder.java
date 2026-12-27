@@ -156,6 +156,17 @@ final class Recorder {
         }
     }
 
+    /** Кут із меню: блок під прицілом, а якщо дивимось у небо - під ногами. */
+    static void setCorner(int number) {
+        var player = MinecraftClient.getInstance().player;
+        if (player == null) return;
+        BlockHitResult hit = looking();
+        BlockPos pos = hit != null ? hit.getBlockPos() : player.getBlockPos().down();
+        if (number == 1) corner1 = pos;
+        else corner2 = pos;
+        BoryaControlClient.lastMessage = "Кут " + number + ": " + xyz(pos);
+    }
+
     static String saveBlueprint() {
         var world = MinecraftClient.getInstance().world;
         if (corner1 == null || corner2 == null || world == null) return "Спершу поставте два кути клавішею J";

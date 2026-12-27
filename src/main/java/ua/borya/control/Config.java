@@ -39,6 +39,8 @@ public final class Config {
     public String owner = "";
     /** боти діляться їжею та спорядженням */
     public boolean share = true;
+    /** список ботів на екрані */
+    public boolean hud = true;
     /** нік бота -> {залізо, алмази, незерит, останні три значення від бота} */
     public java.util.Map<String, int[]> stats = new java.util.TreeMap<>();
     /** кроки тіні-задачі */

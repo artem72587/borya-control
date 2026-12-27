@@ -44,7 +44,12 @@ final class BotListScreen extends Screen {
             config.share = !config.share;
             BoryaControlClient.save();
             clearAndInit();
-        }).dimensions(left + 105, 224, 200, 14).build());
+        }).dimensions(left, 224, 200, 14).build());
+        addDrawableChild(ButtonWidget.builder(Text.literal("Список на екрані: " + (config.hud ? "так" : "ні")), b -> {
+            config.hud = !config.hud;
+            BoryaControlClient.save();
+            clearAndInit();
+        }).dimensions(left + 210, 224, 200, 14).build());
         tick();
     }
 
