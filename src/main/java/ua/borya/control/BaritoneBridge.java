@@ -8,6 +8,13 @@ public final class BaritoneBridge {
 
     /** @return порожній рядок, якщо команду виконано, інакше текст помилки */
     public static String execute(String command) {
+        if (command.contains("\n")) {
+            for (String line : command.split("\n")) {
+                String error = execute(line);
+                if (!error.isEmpty()) return error;
+            }
+            return "";
+        }
         String text = command.strip();
         if (text.startsWith("#")) text = text.substring(1).strip();
         if (text.isEmpty()) return "порожня команда";

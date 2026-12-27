@@ -62,6 +62,9 @@ final class BotBrain {
     private boolean surrounded;
     private boolean diedProtecting;
     private int hits;
+    private Vec3d stuckFrom;
+    private long stuckSince;
+    private long walkUntil;
     private Vec3d zone;
     private double zoneRadius;
     private boolean paused;
@@ -164,11 +167,25 @@ final class BotBrain {
         if (client.player == null || client.world == null) return "Бот не у світі";
 
         boolean digging = type.equals("mine") || type.equals("farm") || type.equals("tunnel")
-                || type.equals("build") || type.equals("raw") && changesBlocks(arg);
+                || type.equals("build") || type.equals("area") || type.equals("raw") && changesBlocks(arg);
         if (digging && config.isProtected(client.player.getX(), client.player.getZ())) {
             return "Тут приват, не копаю";
         }
         String result = switch (type) {
+            case "area" -> {
+                String[] p = arg.split(" ");
+                int x1 = Integer.parseInt(p[1]), z1 = Integer.parseInt(p[3]);
+                int x2 = Integer.parseInt(p[4]), z2 = Integer.parseInt(p[6]);
+                if (config.isProtected(x1, z1) || config.isProtected(x2, z2)
+                        || config.isProtected(x1, z2) || config.isProtected(x2, z1)) {
+                    yield "Ділянка в приваті, не чіпаю";
+                }
+                boolean dig = p[0].equals("-");
+                BaritoneBridge.execute("allowInventory true");
+                yield run("sel clear\nsel 1 " + p[1] + " " + p[2] + " " + p[3]
+                        + "\nsel 2 " + p[4] + " " + p[5] + " " + p[6]
+                        + "\nsel " + (dig ? "cleararea" : "set " + p[0]), dig ? "копає ділянку" : "будує ділянку");
+            }
             case "macro" -> {
                 List<String> lines = new ArrayList<>(List.of(arg.split("\n")));
                 boolean loop = lines.remove(0).equals("loop");
@@ -328,7 +345,7 @@ final class BotBrain {
     }
 
     private static boolean changesBlocks(String command) {
-        return command.replaceFirst("^#", "").strip().matches("(?i)(mine|tunnel|build|farm|sel|litematica)\\b.*");
+        return command.replaceFirst("^#", "").strip().matches("(?is)(mine|tunnel|build|farm|sel|litematica)\\b.*");
     }
 
     private void terrain(boolean allow) {
@@ -608,6 +625,61 @@ final class BotBrain {
         drove = true;
     }
 
+    /**
+     * Baritone не ходить по воді з течією та деяких інших поверхнях. Якщо бот стоїть на місці,
+     * хоча має кудись іти, ведемо його напряму.
+     */
+    private void unstick(MinecraftClient client, ClientPlayerEntity self) {
+        Vec3d goal = goal(client, self);
+        if (goal == null || self.isUsingItem() || self.currentScreenHandler != self.playerScreenHandler) {
+            stuckFrom = null;
+            walkUntil = 0;
+            return;
+        }
+        double dx = goal.x - self.getX();
+        double dz = goal.z - self.getZ();
+        double flat = Math.sqrt(dx * dx + dz * dz);
+        if (flat < 0.7 || flat > 32) {
+            walkUntil = 0;
+            return;
+        }
+        if (tick >= walkUntil) {
+            if (stuckFrom == null || self.getEntityPos().distanceTo(stuckFrom) > 0.8) {
+                stuckFrom = self.getEntityPos();
+                stuckSince = tick;
+                return;
+            }
+            if (tick - stuckSince < 40) return;
+            walkUntil = tick + 30;
+            stuckFrom = null;
+        }
+        double x = dx / flat, z = dz / flat;
+        if (self.isOnGround() && (lavaAt(client, self, x, z, 1) || !floorAt(client, self, x, z, 1))) {
+            walkUntil = 0;
+            return;
+        }
+        BaritoneBridge.execute("stop");
+        lastPath = "";
+        self.setYaw((float) Math.toDegrees(Math.atan2(-dx, dz)));
+        run(client, self.horizontalCollision || self.isSubmergedInWater());
+    }
+
+    /** Куди бот зараз має йти, або null. */
+    private Vec3d goal(MinecraftClient client, ClientPlayerEntity self) {
+        String name = resumeCommand.startsWith("follow player ") ? resumeCommand.substring(14) : "";
+        if (!name.isEmpty()) {
+            var player = findPlayer(client, name);
+            return player == null || self.distanceTo(player) < 4 ? null : player.getEntityPos();
+        }
+        String[] p = lastPath.split(" ");
+        if (p.length != 4 || !p[0].equals("goto")) return null;
+        try {
+            return new Vec3d(Integer.parseInt(p[1]) + 0.5, Integer.parseInt(p[2]), Integer.parseInt(p[3]) + 0.5);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
     private void think(MinecraftClient client) {
         ClientPlayerEntity self = client.player;
         if (self == null || client.world == null || client.interactionManager == null) return;
@@ -750,6 +822,7 @@ final class BotBrain {
         }
         if (afterKill(client, self)) return;
         idle(client, self);
+        unstick(client, self);
     }
 
     /** Точка, звідки летить стріла або от-от вистрілить стрілець. */

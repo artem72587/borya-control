@@ -87,7 +87,8 @@ final class MacroScreen extends Screen {
 
         button("Зберегти набросок", left, 186, 158, () -> BoryaControlClient.lastMessage = Recorder.saveBlueprint());
         button("Збудувати, куди дивлюсь", left + 162, 186, 158, () -> BoryaControlClient.lastMessage = Recorder.build());
-        button("Назад", left + 80, 206, 160, this::close);
+        button("Будівельник", left, 206, 158, () -> client.setScreen(new AreaScreen(this)));
+        button("Назад", left + 162, 206, 158, this::close);
     }
 
     private void save() {
