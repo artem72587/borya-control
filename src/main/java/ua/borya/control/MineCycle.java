@@ -42,6 +42,7 @@ public final class MineCycle implements ClientModInitializer {
     private Stage stage;
     private int timer;
     private int wait;
+    private int clicks;
     private BlockPos block;
     private final Set<BlockPos> visited = new HashSet<>();
     private Chores craft;
@@ -118,6 +119,7 @@ public final class MineCycle implements ClientModInitializer {
         stage = next;
         timer = 0;
         wait = 10;
+        clicks = 0;
         block = null;
         visited.clear();
         lastPath = "";
@@ -210,8 +212,9 @@ public final class MineCycle implements ClientModInitializer {
         if (handler != self.playerScreenHandler) {
             for (int i = handler.slots.size() - 36; i < handler.slots.size(); i++) {
                 ItemStack stack = handler.getSlot(i).getStack();
-                // timer обмежує спроби, коли скриня повна
-                if (!stack.isEmpty() && wanted.test(stack) && timer < 100) {
+                // clicks обмежує спроби, коли скриня повна
+                if (!stack.isEmpty() && wanted.test(stack) && clicks < 40) {
+                    clicks++;
                     client.interactionManager.clickSlot(handler.syncId, i, 0, SlotActionType.QUICK_MOVE, self);
                     wait = 4;
                     return false;
@@ -220,6 +223,7 @@ public final class MineCycle implements ClientModInitializer {
             closeScreen(client);
             visited.add(block);
             block = null;
+            clicks = 0;
             wait = 10;
             return false;
         }
