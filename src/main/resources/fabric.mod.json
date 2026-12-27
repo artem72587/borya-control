@@ -8,7 +8,8 @@
   "entrypoints": {
     "client": [
       "ua.borya.control.BoryaControlClient",
-      "ua.borya.control.MineCycle"
+      "ua.borya.control.MineCycle",
+      "ua.borya.control.RaidAlarm"
     ]
   },
   "depends": {
