@@ -80,6 +80,8 @@ final class BotBrain {
     private Vec3d stuckFrom;
     private long stuckSince;
     private long walkUntil;
+    private long storeAt;
+    private boolean direct;
     private long runupUntil;
     private Vec3d zone;
     private double zoneRadius;
@@ -213,6 +215,16 @@ final class BotBrain {
             return "Тут приват, не копаю";
         }
         String result = switch (type) {
+            case "store" -> startChore(Chores.Kind.STORE, "складає лут");
+            case "brew" -> {
+                String[] p = arg.split(" ");
+                String started = startChore(Chores.Kind.BREW, "варить зілля");
+                if (!chore.wantPotion(p[0], p.length > 1 && p[1].equals("splash"))) {
+                    stop();
+                    yield "Такого зілля не вмію";
+                }
+                yield started;
+            }
             case "area" -> {
                 String[] p = arg.split(" ");
                 int x1 = Integer.parseInt(p[1]), z1 = Integer.parseInt(p[3]);
@@ -408,6 +420,7 @@ final class BotBrain {
         BaritoneBridge.execute("allowPlace " + allow);
         BaritoneBridge.execute("allowParkour true");
         BaritoneBridge.execute("allowSprint true");
+        BaritoneBridge.execute("primaryTimeoutMS 150");
         terrain = allow;
     }
 
@@ -715,7 +728,7 @@ final class BotBrain {
                 stuckSince = tick;
                 return;
             }
-            if (tick - stuckSince < 40) return;
+            if (tick - stuckSince < 20) return;
             walkUntil = tick + 30;
             stuckFrom = null;
         }
@@ -865,6 +878,46 @@ final class BotBrain {
         }
         if (nearest == null) return false;
         path("goto " + nearest.getBlockX() + " " + nearest.getBlockY() + " " + nearest.getBlockZ());
+        return true;
+    }
+
+    /** Короткий рівний шлях проходимо самі одразу, без прорахунку Baritone. */
+    private boolean walkStraight(MinecraftClient client, String command) {
+        ClientPlayerEntity self = client.player;
+        String[] p = command.split(" ");
+        if (self == null || p.length != 4 || !p[0].equals("goto") || self.isUsingItem() || !self.isOnGround()
+                && !direct || self.currentScreenHandler != self.playerScreenHandler) return false;
+        double dx = Integer.parseInt(p[1]) + 0.5 - self.getX();
+        double dz = Integer.parseInt(p[3]) + 0.5 - self.getZ();
+        double flat = Math.sqrt(dx * dx + dz * dz);
+        if (flat > 24 || flat < 0.5 || Math.abs(Integer.parseInt(p[2]) - self.getY()) > 1.0
+                || !clearWay(client, self, dx / flat, dz / flat, flat)) return false;
+        if (!direct) BaritoneBridge.execute("stop");
+        direct = true;
+        lastPath = command;
+        self.setYaw((float) Math.toDegrees(Math.atan2(-dx, dz)));
+        run(client, false);
+        if (flat < 4) {
+            client.options.sprintKey.setPressed(false);
+            self.setSprinting(false);
+        }
+        return true;
+    }
+
+    /** Чи є по прямій підлога без лави та вільне місце для тулуба. */
+    private static boolean clearWay(MinecraftClient client, ClientPlayerEntity self, double x, double z, double length) {
+        for (double at = 0.5; at <= length; at += 0.5) {
+            for (double side = -0.3; side <= 0.3; side += 0.6) {
+                var pos = net.minecraft.util.math.BlockPos.ofFloored(self.getX() + x * at - z * side,
+                        self.getY() + 0.1, self.getZ() + z * at + x * side);
+                if (!client.world.getBlockState(pos).getCollisionShape(client.world, pos).isEmpty()
+                        || !client.world.getBlockState(pos.up()).getCollisionShape(client.world, pos.up()).isEmpty()
+                        || client.world.getFluidState(pos).isOf(net.minecraft.fluid.Fluids.LAVA)) return false;
+                var below = client.world.getBlockState(pos.down());
+                if (below.getCollisionShape(client.world, pos.down()).isEmpty()
+                        && !below.getFluidState().isOf(net.minecraft.fluid.Fluids.WATER)) return false;
+            }
+        }
         return true;
     }
 
@@ -1300,6 +1353,12 @@ final class BotBrain {
 
     /** Не частіше разу на секунду, щоб Baritone встигав прокласти шлях. */
     private void path(String command) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (walkStraight(client, command)) return;
+        if (direct) {
+            direct = false;
+            lastPath = "";
+        }
         if (!lastPath.isEmpty() && (tick - pathAt < 10 || command.equals(lastPath) && tick - pathAt < 40)) return;
         terrain(false);
         BaritoneBridge.execute(command);
@@ -1319,12 +1378,26 @@ final class BotBrain {
     /** Дії без ворогів: тримаємося підопічного або зони. */
     private void idle(MinecraftClient client, ClientPlayerEntity self) {
         if (self.isUsingItem()) release(client);
+        if (chore == null && resumeCommand.startsWith("mine ") && self.getInventory().getEmptySlot() < 0
+                && tick >= storeAt) {
+            storeAt = tick + 2400;
+            BaritoneBridge.execute("stop");
+            lastPath = "";
+            chore = new Chores(Chores.Kind.STORE, config, this::path, text -> announce(client, "loot", text));
+        }
         if (chore != null) {
             chore.tick(client);
             if (chore.done()) {
                 chore = null;
-                task = "очікує";
                 BaritoneBridge.execute("stop");
+                lastPath = "";
+                // після авто-складання повертаємось копати
+                if (resumeCommand.isEmpty()) {
+                    task = "очікує";
+                } else {
+                    terrain(changesBlocks(resumeCommand));
+                    BaritoneBridge.execute(resumeCommand);
+                }
             }
             return;
         }

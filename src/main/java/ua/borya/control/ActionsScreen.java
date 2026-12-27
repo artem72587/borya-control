@@ -74,6 +74,7 @@ final class ActionsScreen extends Screen {
             });
         }
         button("Назад", left + 105, 206, 100, this::close);
+        button("Склад і зілля", left + 55, 224, 200, () -> client.setScreen(new BrewScreen(this)));
         button("Тіні та набросок", left, 206, 100, () -> client.setScreen(new MacroScreen(this)));
         button("Розклад", left + 210, 206, 100, () -> client.setScreen(new ScheduleScreen(this)));
     }
