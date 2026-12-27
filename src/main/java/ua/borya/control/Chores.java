@@ -50,6 +50,7 @@ final class Chores {
     private boolean done;
     private int wait;
     private int step;
+    private int attempts;
     private int timer;
     private BlockPos block;
     private Item item;
@@ -81,6 +82,7 @@ final class Chores {
             client.player.closeHandledScreen();
         }
         step = 0;
+        attempts = 0;
         wait = 0;
         timer = 0;
         block = null;
@@ -232,8 +234,28 @@ final class Chores {
             BaritoneBridge.execute("stop");
             return true;
         }
-        path.accept("goto " + block.getX() + " " + block.getY() + " " + block.getZ());
+        BlockPos stand = standing(client, block);
+        if (stand != null) path.accept("goto " + stand.getX() + " " + stand.getY() + " " + stand.getZ());
         return false;
+    }
+
+    /** Найближча до бота вільна клітинка, з якої можна дотягнутися до блоку. */
+    private static BlockPos standing(MinecraftClient client, BlockPos target) {
+        BlockPos best = null;
+        for (BlockPos pos : BlockPos.iterate(target.add(-2, -3, -2), target.add(2, 1, 2))) {
+            if (!passable(client, pos) || !passable(client, pos.up()) || passable(client, pos.down())
+                    || !client.world.getFluidState(pos).isEmpty()
+                    || Vec3d.ofBottomCenter(pos).add(0, 1.6, 0).squaredDistanceTo(Vec3d.ofCenter(target)) > 14) continue;
+            if (best == null || pos.getSquaredDistance(client.player.getBlockPos())
+                    < best.getSquaredDistance(client.player.getBlockPos())) {
+                best = pos.toImmutable();
+            }
+        }
+        return best;
+    }
+
+    private static boolean passable(MinecraftClient client, BlockPos pos) {
+        return client.world.getBlockState(pos).getCollisionShape(client.world, pos).isEmpty();
     }
 
     private void open(MinecraftClient client) {
@@ -260,7 +282,8 @@ final class Chores {
                 wait = 3;
             } else {
                 self.closeHandledScreen();
-                looted.add(block);
+                if (block != null) looted.add(block);
+                attempts = 0;
                 block = null;
                 step = 0;
                 wait = 10;
@@ -284,14 +307,16 @@ final class Chores {
             looted.add(block);
             block = null;
         } else if (approach(client)) {
-            open(client);
-            wait = 20;
             // якщо скриня не відкрилася, не застрягаємо на ній
-            if (++step > 3) {
+            if (++attempts > 3) {
                 looted.add(block);
                 block = null;
-                step = 0;
+                attempts = 0;
+                return;
             }
+            step = 0;
+            open(client);
+            wait = 20;
         }
     }
 

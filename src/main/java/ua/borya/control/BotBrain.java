@@ -78,6 +78,7 @@ final class BotBrain {
     private Vec3d stuckFrom;
     private long stuckSince;
     private long walkUntil;
+    private long runupUntil;
     private Vec3d zone;
     private double zoneRadius;
     private boolean paused;
@@ -438,6 +439,9 @@ final class BotBrain {
                             && !lavaAt(client, self, dx / flat, dz / flat, ahead);
                 }
                 if (!landing) return false;
+                // з місця далеко не стрибнути
+                if (landing(client, self, dx / flat, dz / flat) > 2
+                        && self.getVelocity().horizontalLengthSquared() < 0.03) return false;
                 jump = true;
             }
         }
@@ -704,14 +708,40 @@ final class BotBrain {
             stuckFrom = null;
         }
         double x = dx / flat, z = dz / flat;
-        if (self.isOnGround() && (lavaAt(client, self, x, z, 1) || !floorAt(client, self, x, z, 1))) {
+        boolean jump = self.horizontalCollision || self.isSubmergedInWater();
+        boolean edge = self.isOnGround() && (lavaAt(client, self, x, z, 1) || !floorAt(client, self, x, z, 1));
+        int landing = edge ? landing(client, self, x, z) : 0;
+        if (edge && landing == 0) {
             walkUntil = 0;
             return;
         }
         BaritoneBridge.execute("stop");
-        lastPath = "";
+        lastPath = "goto " + MathHelper.floor(goal.x) + " " + MathHelper.floor(goal.y) + " " + MathHelper.floor(goal.z);
         self.setYaw((float) Math.toDegrees(Math.atan2(-dx, dz)));
-        run(client, self.horizontalCollision || self.isSubmergedInWater());
+        // для довгого стрибка потрібен розбіг: спершу відходимо назад
+        if (edge && landing > 2 && self.getVelocity().horizontalLengthSquared() < 0.03) runupUntil = tick + 10;
+        if (tick < runupUntil) {
+            if (floorAt(client, self, -x, -z, 1) && !lavaAt(client, self, -x, -z, 1)) {
+                client.options.backKey.setPressed(true);
+                backing = true;
+                walkUntil = tick + 30;
+                driving = true;
+                drove = true;
+                return;
+            }
+            runupUntil = 0;
+        }
+        backing(client, false);
+        if (edge || !self.isOnGround()) walkUntil = Math.max(walkUntil, tick + 10);
+        run(client, jump || edge);
+    }
+
+    /** Відстань (2..4 блоки) до безпечної підлоги за лавою чи ямою, або 0. */
+    private static int landing(MinecraftClient client, ClientPlayerEntity self, double x, double z) {
+        for (int length = 2; length <= 4; length++) {
+            if (floorAt(client, self, x, z, length) && !lavaAt(client, self, x, z, length)) return length;
+        }
+        return 0;
     }
 
     /** Куди бот зараз має йти, або null. */
