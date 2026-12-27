@@ -30,7 +30,7 @@ import java.util.UUID;
 
 /** Виконання команд на боці BOT та самозахист. */
 final class BotBrain {
-    private enum Combat { NONE, ATTACK, PROTECT, ZONE, MARK }
+    private enum Combat { NONE, ATTACK, PROTECT, ZONE, MARK, FOLLOW }
 
     private static final double REACH = 3.0;
 
@@ -65,6 +65,8 @@ final class BotBrain {
     private boolean surrounded;
     private boolean diedProtecting;
     private int hits;
+    /** ніки всіх ботів, щоб кожен мав своє місце */
+    private final List<String> squad = new ArrayList<>();
     private final int[] minedBase = new int[3];
     private Object statsConnection;
     private int statsAge;
@@ -150,6 +152,8 @@ final class BotBrain {
             if (now != null) System.arraycopy(now, 0, minedBase, 0, 3);
             return "";
         }
+        squad.clear();
+        for (JsonElement name : message.getAsJsonArray("bots")) squad.add(name.getAsString());
         if (type.equals("team")) return "";
         if (type.equals("focus")) {
             stop();
@@ -272,15 +276,28 @@ final class BotBrain {
                 task = "охороняє зону " + (int) zoneRadius;
                 yield "Бот " + task;
             }
-            case "follow" -> run("follow player " + arg, "слідує за " + arg);
+            case "follow" -> {
+                stop();
+                combat = Combat.FOLLOW;
+                target = arg;
+                task = "слідує за " + arg;
+                yield "Бот " + task;
+            }
             case "goto_player" -> {
                 AbstractClientPlayerEntity player = findPlayer(client, arg);
                 if (player == null) yield "Бот не бачить гравця " + arg;
-                yield run("goto " + player.getBlockX() + " " + player.getBlockY() + " " + player.getBlockZ(),
-                        "іде до " + arg);
+                yield run(gotoSpot(spot(client, player.getEntityPos())), "іде до " + arg);
             }
             case "mine" -> run("mine " + arg, "добуває " + arg);
-            case "goto" -> run("goto " + arg, "іде до " + arg);
+            case "goto" -> {
+                String[] p = arg.split("\\s+");
+                if (p.length == 3 && squad.size() > 1 && arg.matches("-?\\d+\\s+-?\\d+\\s+-?\\d+")) {
+                    Vec3d center = new Vec3d(Integer.parseInt(p[0]) + 0.5, Integer.parseInt(p[1]),
+                            Integer.parseInt(p[2]) + 0.5);
+                    yield run(gotoSpot(spot(client, center)), "іде до " + arg);
+                }
+                yield run("goto " + arg, "іде до " + arg);
+            }
             case "build" -> run("build " + arg, "будує " + arg);
             case "farm" -> run("farm", "ферма");
             case "tunnel" -> run("tunnel", "тунель");
@@ -627,6 +644,11 @@ final class BotBrain {
     private void strafe(MinecraftClient client, ClientPlayerEntity self, double distance) {
         boolean left = (tick / 15 + self.getId()) % 2 == 0;
         var forward = self.getRotationVec(1.0f).multiply(1, 0, 1).normalize();
+        var mate = crowding(client, self, 1.8);
+        // відходимо в бік, протилежний сусідньому Борі
+        if (mate != null) {
+            left = (mate.getX() - self.getX()) * forward.z - (mate.getZ() - self.getZ()) * forward.x < 0;
+        }
         double x = left ? forward.z : -forward.z;
         double z = left ? -forward.x : forward.x;
         if (!floorAt(client, self, x, z, 1) || lavaAt(client, self, x, z, 1)) left = !left;
@@ -690,6 +712,60 @@ final class BotBrain {
         } catch (NumberFormatException e) {
             return null;
         }
+    }
+
+    private double angle(MinecraftClient client) {
+        String self = client.getSession().getUsername();
+        int index = squad.indexOf(self);
+        if (index < 0) return Math.floorMod(self.hashCode(), 360) * Math.PI / 180;
+        return Math.PI * 2 * index / squad.size();
+    }
+
+    /** Радіус кола: чим більше ботів, тим ширше (приблизно 2 блоки між сусідами). */
+    private double radius() {
+        return Math.max(2.5, squad.size() * 2.0 / (Math.PI * 2));
+    }
+
+    private Vec3d spot(MinecraftClient client, Vec3d center) {
+        double angle = angle(client);
+        return center.add(Math.cos(angle) * radius(), 0, Math.sin(angle) * radius());
+    }
+
+    private static String gotoSpot(Vec3d spot) {
+        return "goto " + MathHelper.floor(spot.x) + " " + MathHelper.floor(spot.y) + " " + MathHelper.floor(spot.z);
+    }
+
+    /** Інший бот, що стоїть ближче за вказану відстань. */
+    private AbstractClientPlayerEntity crowding(MinecraftClient client, ClientPlayerEntity self, double near) {
+        for (AbstractClientPlayerEntity player : client.world.getPlayers()) {
+            if (player != self && self.distanceTo(player) < near
+                    && squad.stream().anyMatch(player.getGameProfile().name()::equalsIgnoreCase)) {
+                return player;
+            }
+        }
+        return null;
+    }
+
+    /** Стоїть впритул до іншого бота без діла - відходить на крок. */
+    private void separate(MinecraftClient client, ClientPlayerEntity self) {
+        if (drove || chore != null || self.isUsingItem() || !self.isOnGround()
+                || self.getVelocity().horizontalLengthSquared() > 0.003) return;
+        var mate = crowding(client, self, 1.3);
+        if (mate == null) return;
+        double x = self.getX() - mate.getX(), z = self.getZ() - mate.getZ();
+        double length = Math.sqrt(x * x + z * z);
+        if (length < 0.05) {
+            x = Math.cos(angle(client));
+            z = Math.sin(angle(client));
+            length = 1;
+        }
+        x /= length;
+        z /= length;
+        if (!floorAt(client, self, x, z, 1) || lavaAt(client, self, x, z, 1)) return;
+        self.setYaw((float) Math.toDegrees(Math.atan2(-x, z)));
+        client.options.forwardKey.setPressed(true);
+        driving = true;
+        drove = true;
     }
 
     private void think(MinecraftClient client) {
@@ -814,9 +890,9 @@ final class BotBrain {
         }
 
         if (tick < stillUntil) return;
-        if (rally != null && tick < rallyUntil && self.getEntityPos().distanceTo(rally) > 5) {
+        if (rally != null && tick < rallyUntil && self.getEntityPos().distanceTo(rally) > radius() + 2) {
             interrupt(client);
-            path("goto " + MathHelper.floor(rally.x) + " " + MathHelper.floor(rally.y) + " " + MathHelper.floor(rally.z));
+            path(gotoSpot(spot(client, rally)));
             return;
         }
         boolean hungry = self.getHungerManager().getFoodLevel() < 15
@@ -835,6 +911,7 @@ final class BotBrain {
         if (afterKill(client, self)) return;
         idle(client, self);
         unstick(client, self);
+        separate(client, self);
     }
 
     /** Точка, звідки летить стріла або от-от вистрілить стрілець. */
@@ -991,8 +1068,9 @@ final class BotBrain {
             returning = false;
             // копання, ферма тощо вже відновлені; інакше йдемо до власника
             if (combat == Combat.NONE && chore == null && resumeCommand.isEmpty()) {
-                path("follow player " + owner);
-                resumeCommand = "follow player " + owner;
+                combat = Combat.FOLLOW;
+                target = owner;
+                task = "слідує за " + owner;
             }
         }
         return false;
@@ -1079,7 +1157,11 @@ final class BotBrain {
             if (victim instanceof AbstractClientPlayerEntity) strafe(client, self, distance);
             return;
         }
-        if (!drive(client, self, victim, 2.0)) {
+        if (distance > 5 && squad.size() > 1) {
+            // здалеку заходимо кожен зі свого боку
+            double angle = angle(client);
+            path(gotoSpot(victim.getEntityPos().add(Math.cos(angle) * 2.5, 0, Math.sin(angle) * 2.5)));
+        } else if (!drive(client, self, victim, 2.0)) {
             path("goto " + victim.getBlockX() + " " + victim.getBlockY() + " " + victim.getBlockZ());
         }
         // здалеку стрілець - прикриваємося щитом і підходимо
@@ -1145,14 +1227,18 @@ final class BotBrain {
             }
             return;
         }
-        if (combat == Combat.PROTECT || combat == Combat.ATTACK) {
+        if (combat == Combat.PROTECT || combat == Combat.ATTACK || combat == Combat.FOLLOW) {
             AbstractClientPlayerEntity player = findPlayer(client, target);
             if (player == null) path("follow player " + target);
-            else if (self.distanceTo(player) > 4 && !drive(client, self, player, 3.0)) {
-                path("goto " + player.getBlockX() + " " + player.getBlockY() + " " + player.getBlockZ());
+            else {
+                Vec3d spot = spot(client, player.getEntityPos());
+                if (self.getEntityPos().distanceTo(spot) > 1.5
+                        && !(self.distanceTo(player) > radius() + 8 && drive(client, self, player, radius() + 3))) {
+                    path(gotoSpot(spot));
+                }
             }
-        } else if (combat == Combat.ZONE && self.getEntityPos().distanceTo(zone) > Math.min(zoneRadius, 4)) {
-            path("goto " + MathHelper.floor(zone.x) + " " + MathHelper.floor(zone.y) + " " + MathHelper.floor(zone.z));
+        } else if (combat == Combat.ZONE && self.getEntityPos().distanceTo(spot(client, zone)) > 1.5) {
+            path(gotoSpot(spot(client, zone)));
         }
     }
 

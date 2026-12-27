@@ -300,6 +300,7 @@ public final class BoryaControlClient implements ClientModInitializer {
         friends.addAll(config.clan);
         friends.addAll(bots.keySet());
         message.add("enemies", GSON.toJsonTree(config.enemies));
+        message.add("bots", GSON.toJsonTree(bots.keySet()));
         message.addProperty("autoDefend", config.autoDefend);
         message.addProperty("chatOrders", config.chatOrders);
         message.add("team", GSON.toJsonTree(friends));
