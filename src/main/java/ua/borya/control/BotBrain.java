@@ -2,7 +2,10 @@ package ua.borya.control;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import net.minecraft.block.Blocks;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.network.packet.c2s.play.ClientStatusC2SPacket;
+import net.minecraft.stat.Stats;
 import net.minecraft.client.network.AbstractClientPlayerEntity;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.entity.Entity;
@@ -62,6 +65,10 @@ final class BotBrain {
     private boolean surrounded;
     private boolean diedProtecting;
     private int hits;
+    private final int[] minedBase = new int[3];
+    private Object statsConnection;
+    private int statsAge;
+    private boolean statsReady;
     private Vec3d stuckFrom;
     private long stuckSince;
     private long walkUntil;
@@ -136,6 +143,11 @@ final class BotBrain {
         if (type.equals("clearClaims")) {
             config.found.clear();
             BoryaControlClient.save();
+            return "";
+        }
+        if (type.equals("resetStats")) {
+            int[] now = mined(client);
+            if (now != null) System.arraycopy(now, 0, minedBase, 0, 3);
             return "";
         }
         if (type.equals("team")) return "";
@@ -1269,6 +1281,45 @@ final class BotBrain {
         self.setPitch((float) -Math.toDegrees(Math.atan2(delta.y, flat)));
     }
 
+    /** Зламані рудні блоки за статистикою сервера, або null, якщо ще невідомо. */
+    private static int[] mined(MinecraftClient client) {
+        if (client.player == null) return null;
+        var handler = client.player.getStatHandler();
+        net.minecraft.block.Block[][] ores = {
+                {Blocks.IRON_ORE, Blocks.DEEPSLATE_IRON_ORE},
+                {Blocks.DIAMOND_ORE, Blocks.DEEPSLATE_DIAMOND_ORE},
+                {Blocks.ANCIENT_DEBRIS}};
+        int[] result = new int[3];
+        for (int i = 0; i < 3; i++) {
+            for (var block : ores[i]) result[i] += handler.getStat(Stats.MINED.getOrCreateStat(block));
+        }
+        return result;
+    }
+
+    /** Кожні 5 секунд просить статистику; перші отримані значення стають нулем. */
+    private int[] minedSinceJoin(MinecraftClient client) {
+        var connection = client.getNetworkHandler();
+        if (connection == null || client.player == null) return null;
+        if (connection != statsConnection) {
+            statsConnection = connection;
+            statsAge = 0;
+            statsReady = false;
+        }
+        // status викликається кожні пів секунди
+        if (statsAge % 10 == 0) {
+            connection.sendPacket(new ClientStatusC2SPacket(ClientStatusC2SPacket.Mode.REQUEST_STATS));
+        }
+        statsAge++;
+        int[] now = mined(client);
+        if (!statsReady) {
+            if (statsAge < 10) return null;
+            System.arraycopy(now, 0, minedBase, 0, 3);
+            statsReady = true;
+        }
+        for (int i = 0; i < 3; i++) now[i] = Math.max(0, now[i] - minedBase[i]);
+        return now;
+    }
+
     JsonObject status(MinecraftClient client) {
         String text = manual ? "ручне керування" : paused ? "пауза" : retreating ? "ВІДСТУПАЄ" : task;
         if (!danger.isEmpty()) text += " | небезпека " + danger;
@@ -1277,6 +1328,12 @@ final class BotBrain {
         status.addProperty("name", client.getSession().getUsername());
         status.addProperty("hp", client.player == null ? "-" : String.valueOf(Math.round(client.player.getHealth())));
         status.addProperty("task", text);
+        int[] ores = minedSinceJoin(client);
+        if (ores != null) {
+            var array = new com.google.gson.JsonArray();
+            for (int value : ores) array.add(value);
+            status.add("mined", array);
+        }
         return status;
     }
 }

@@ -48,6 +48,9 @@ public final class BoryaControlScreen extends Screen {
         button("Взяти контроль", right + 101, 33, 99, BoryaControlClient::takeControl);
         button("ТПА боти", right + 134, 176, 66, () -> BoryaControlClient.send("tpa", ""));
 
+        addDrawableChild(ButtonWidget.builder(Text.literal("Здобич"),
+                b -> client.setScreen(new StatsScreen(this))).dimensions(left, 1, 90, 14).build());
+
         // Ліва колонка: гравці
         for (int i = 0; i < ROWS; i++) {
             int row = i;

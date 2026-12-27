@@ -37,6 +37,8 @@ public final class Config {
     public boolean chatOrders = true;
     /** бот запам'ятовує власника між запусками */
     public String owner = "";
+    /** нік бота -> {залізо, алмази, незерит, останні три значення від бота} */
+    public java.util.Map<String, int[]> stats = new java.util.TreeMap<>();
     /** кроки тіні-задачі */
     public java.util.List<String> macro = new java.util.ArrayList<>();
     public boolean macroLoop = false;
@@ -86,6 +88,8 @@ public final class Config {
         if (config.schedule == null) config.schedule = new java.util.ArrayList<>();
         if (config.macro == null) config.macro = new java.util.ArrayList<>();
         if (config.blueprint == null) config.blueprint = new java.util.ArrayList<>();
+        if (config.stats == null) config.stats = new java.util.TreeMap<>();
+        config.stats.values().removeIf(v -> v == null || v.length != 6);
         return config;
     }
 

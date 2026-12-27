@@ -27,6 +27,30 @@ public final class BoryaControlClient implements ClientModInitializer {
     /** кому йдуть команди; порожньо = всім */
     static final java.util.Set<String> selected = new java.util.LinkedHashSet<>();
     static boolean scheduleRunning;
+    private static long statsIgnoreUntil;
+
+    /** Додає приріст від бота, тож перезахід бота не обнуляє підсумок. */
+    private static void count(String name, com.google.gson.JsonArray mined) {
+        if (System.currentTimeMillis() < statsIgnoreUntil) return;
+        int[] values = config.stats.computeIfAbsent(name, n -> new int[6]);
+        boolean changed = false;
+        for (int i = 0; i < 3; i++) {
+            int now = mined.get(i).getAsInt();
+            int last = values[3 + i];
+            if (now == last) continue;
+            values[i] += now > last ? now - last : now;
+            values[3 + i] = now;
+            changed = true;
+        }
+        if (changed) save();
+    }
+
+    static void resetStats() {
+        config.stats.clear();
+        statsIgnoreUntil = System.currentTimeMillis() + 3000;
+        save();
+        sendTo("", "resetStats", "");
+    }
     private static int scheduleStep;
     private static long scheduleAt;
     private static long assistAt;
@@ -307,6 +331,9 @@ public final class BoryaControlClient implements ClientModInitializer {
                     lastMessage = result;
                 }
             } else if (type.equals("status")) {
+                if (message.has("mined")) {
+                    count(message.get("name").getAsString(), message.getAsJsonArray("mined"));
+                }
                 bots.put(message.get("name").getAsString(), new BotInfo(message.get("hp").getAsString(),
                         message.get("task").getAsString(), System.currentTimeMillis()));
             } else if (type.equals("tpa")) {
