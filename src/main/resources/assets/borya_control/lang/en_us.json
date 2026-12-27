@@ -1,7 +1,9 @@
 {
   "key.category.borya_control.main": "Borya Control",
+  "key.category.borya_control.mine": "Borya Control: mine",
   "key.borya_control.open": "Borya menu",
   "key.borya_control.mark": "Mark target",
   "key.borya_control.record": "Record task",
-  "key.borya_control.corner": "Blueprint corner"
+  "key.borya_control.corner": "Blueprint corner",
+  "key.borya_control.mine": "Mine cycle (on/off)"
 }

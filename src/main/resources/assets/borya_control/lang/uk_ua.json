@@ -1,7 +1,9 @@
 {
   "key.category.borya_control.main": "Borya Control",
+  "key.category.borya_control.mine": "Borya Control: шахта",
   "key.borya_control.open": "Меню Борі",
   "key.borya_control.mark": "Позначити ціль",
   "key.borya_control.record": "Запис тіні-задачі",
-  "key.borya_control.corner": "Кут наброска"
+  "key.borya_control.corner": "Кут наброска",
+  "key.borya_control.mine": "Цикл шахти (увімк./вимк.)"
 }
