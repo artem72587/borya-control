@@ -197,6 +197,21 @@ public final class BoryaControlClient implements ClientModInitializer {
         lastMessage = "Позначки приватів знято";
     }
 
+    /** Гравець сам телепортується до бота: шле /tpa, бот приймає. */
+    static void teleportToBot() {
+        MinecraftClient client = MinecraftClient.getInstance();
+        dropStale();
+        var chosen = bots.keySet().stream().filter(n -> selected.isEmpty() || selected.contains(n)).toList();
+        if (client.player == null || chosen.size() != 1) {
+            lastMessage = bots.isEmpty() ? "Немає ботів" : "Виберіть одного бота в «Боти та вибір»";
+            return;
+        }
+        String bot = chosen.get(0);
+        client.player.networkHandler.sendChatCommand("tpa " + bot);
+        sendTo(bot, "accept", config.acceptCommand);
+        lastMessage = "Телепорт до " + bot + ", не рухайтесь";
+    }
+
     static void takeControl() {
         if (selected.size() != 1 || !bots.containsKey(selected.iterator().next())) {
             lastMessage = "Спершу виберіть одного бота";
@@ -342,7 +357,7 @@ public final class BoryaControlClient implements ClientModInitializer {
         message.add("noBreak", GSON.toJsonTree(config.noBreak));
         link.send(GSON.toJson(message));
         if (!type.equals("team") && !type.equals("assist") && !type.equals("give")
-                && !type.equals("fetch")) lastMessage = "Надіслано: " + type + " " + argument;
+                && !type.equals("fetch") && !type.equals("accept")) lastMessage = "Надіслано: " + type + " " + argument;
     }
 
     private static void receive(String line) {

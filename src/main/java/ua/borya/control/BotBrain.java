@@ -69,6 +69,8 @@ final class BotBrain {
     private String giveWhat = "";
     private long giveAt;
     private long fetchUntil;
+    private String acceptCommand = "";
+    private int acceptIn;
     /** ніки всіх ботів, щоб кожен мав своє місце */
     private final List<String> squad = new ArrayList<>();
     private final int[] minedBase = new int[3];
@@ -179,6 +181,12 @@ final class BotBrain {
         }
         if (type.equals("fetch")) {
             fetchUntil = tick + 120;
+            return "";
+        }
+        if (type.equals("accept")) {
+            // запас часу, щоб запит гравця встиг дійти до сервера
+            acceptCommand = arg + " " + owner;
+            acceptIn = 30;
             return "";
         }
         if (type.equals("assist")) {
@@ -405,6 +413,10 @@ final class BotBrain {
 
     void tick(MinecraftClient client) {
         drove = false;
+        if (acceptIn > 0 && --acceptIn == 0 && client.player != null
+                && !acceptCommand.matches("(?i)(l|log|login|reg|register)( .*)?")) {
+            client.player.networkHandler.sendChatCommand(acceptCommand);
+        }
         think(client);
         if (!drove && driving) halt(client);
     }
