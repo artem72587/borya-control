@@ -10,7 +10,8 @@
       "ua.borya.control.BoryaControlClient",
       "ua.borya.control.MineCycle",
       "ua.borya.control.RaidAlarm",
-      "ua.borya.control.PearlChase"
+      "ua.borya.control.PearlChase",
+      "ua.borya.control.LavaTrap"
     ]
   },
   "depends": {
