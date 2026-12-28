@@ -218,10 +218,11 @@ final class BotBrain {
         }
         String result = switch (type) {
             case "store" -> startChore(Chores.Kind.STORE, "складає лут");
+            case "scan" -> startChore(Chores.Kind.SCAN, "сканує склад");
             case "brew" -> {
                 String[] p = arg.split(" ");
                 String started = startChore(Chores.Kind.BREW, "варить зілля");
-                if (!chore.wantPotion(p[0], p.length > 1 && p[1].equals("splash"))) {
+                if (p.length < 3 || !chore.wantPotion(p[0], p[1], p[2])) {
                     stop();
                     yield "Такого зілля не вмію";
                 }

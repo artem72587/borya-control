@@ -14,6 +14,8 @@ import net.minecraft.registry.tag.ItemTags;
 import net.minecraft.screen.BrewingStandScreenHandler;
 import net.minecraft.block.entity.LootableContainerBlockEntity;
 import net.minecraft.block.Blocks;
+import net.minecraft.block.ChestBlock;
+import net.minecraft.block.enums.ChestType;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.entity.ItemEntity;
@@ -47,7 +49,14 @@ import java.util.function.Predicate;
 
 /** Мирні заняття бота: підбір речей, риболовля, продаж, лут скринь, крафт. */
 final class Chores {
-    enum Kind { COLLECT, FISH, SELL, LOOT, CRAFT, MACRO, STORE, BREW, GATHER }
+    enum Kind { COLLECT, FISH, SELL, LOOT, CRAFT, MACRO, STORE, BREW, GATHER, SCAN }
+
+    /** Пам'ять складу: що бот бачив у скрині та коли. */
+    private record Seen(List<ItemStack> items, long at) {}
+
+    private static final java.util.Map<BlockPos, Seen> INDEX = new java.util.HashMap<>();
+    private static Object indexWorld;
+    private int scanned;
 
     /** Що треба знайти по скринях. */
     private record Need(Predicate<ItemStack> test, int count) {}
@@ -56,9 +65,10 @@ final class Chores {
     private List<Need> needs = List.of();
     private Kind back;
     private boolean gathered;
+    private Brews.Brew recipe;
+    private List<Brews.Step> chain = List.of();
     private RegistryEntry<Potion> potion;
-    private Item effect;
-    private boolean splash;
+    private int form;
 
     Macro macro;
 
@@ -136,6 +146,7 @@ final class Chores {
             case STORE -> store(client);
             case BREW -> brew(client);
             case GATHER -> gather(client);
+            case SCAN -> scan(client);
             case MACRO -> {
                 if (macro.tick(client)) {
                     done = true;
@@ -307,6 +318,7 @@ final class Chores {
                 client.interactionManager.clickSlot(handler.syncId, step++, 0, SlotActionType.QUICK_MOVE, self);
                 wait = 3;
             } else {
+                remember(client, handler);
                 self.closeHandledScreen();
                 if (block != null) looted.add(block);
                 attempts = 0;
@@ -439,12 +451,67 @@ final class Chores {
         return result;
     }
 
-    private BlockPos chest(MinecraftClient client) {
-        return find(client, pos -> {
-            BlockEntity entity = client.world.getBlockEntity(pos);
-            return (entity instanceof ChestBlockEntity || entity instanceof BarrelBlockEntity
-                    || entity instanceof ShulkerBoxBlockEntity) && !searched.contains(pos);
+    private boolean isStorage(MinecraftClient client, BlockPos pos) {
+        BlockEntity entity = client.world.getBlockEntity(pos);
+        return (entity instanceof ChestBlockEntity || entity instanceof BarrelBlockEntity
+                || entity instanceof ShulkerBoxBlockEntity) && !searched.contains(pos);
+    }
+
+    /** Свіжий запис про скриню або null. */
+    private static Seen seen(MinecraftClient client, BlockPos pos) {
+        if (indexWorld != client.world) {
+            indexWorld = client.world;
+            INDEX.clear();
+        }
+        Seen seen = INDEX.get(pos);
+        return seen == null || System.currentTimeMillis() - seen.at() > 300_000 ? null : seen;
+    }
+
+    /** Спершу скриня, де точно є потрібне; потім ще не переглянута. Решту пропускаємо. */
+    private BlockPos chest(MinecraftClient client, Predicate<List<ItemStack>> useful) {
+        BlockPos known = find(client, pos -> {
+            if (!isStorage(client, pos)) return false;
+            Seen seen = seen(client, pos);
+            return seen != null && useful.test(seen.items());
         });
+        return known != null ? known : find(client, pos -> isStorage(client, pos) && seen(client, pos) == null);
+    }
+
+    private void remember(MinecraftClient client, ScreenHandler handler) {
+        if (block == null) return;
+        List<ItemStack> items = new ArrayList<>();
+        for (int i = 0; i < handler.slots.size() - 36; i++) items.add(handler.getSlot(i).getStack().copy());
+        seen(client, block);
+        Seen seen = new Seen(items, System.currentTimeMillis());
+        INDEX.put(block, seen);
+        // друга половина подвійної скрині має той самий вміст
+        var state = client.world.getBlockState(block);
+        if (state.getBlock() instanceof ChestBlock && state.get(ChestBlock.CHEST_TYPE) != ChestType.SINGLE) {
+            BlockPos other = block.offset(ChestBlock.getFacing(state));
+            INDEX.put(other, seen);
+            searched.add(other);
+        }
+    }
+
+    /** Обходить усі скрині поруч один раз і запам'ятовує вміст. */
+    private void scan(MinecraftClient client) {
+        ScreenHandler handler = client.player.currentScreenHandler;
+        if (handler != client.player.playerScreenHandler) {
+            remember(client, handler);
+            scanned++;
+            leave(client);
+            return;
+        }
+        if (block == null) {
+            block = find(client, pos -> isStorage(client, pos));
+            timer = 0;
+            attempts = 0;
+            if (block == null) {
+                finish(client, "Проскановано скринь: " + scanned);
+                return;
+            }
+        }
+        visit(client);
     }
 
     /** Йде до вибраної скрині та відкриває її. */
@@ -497,11 +564,13 @@ final class Chores {
                     return;
                 }
             }
+            remember(client, handler);
             leave(client);
             return;
         }
         if (!rest.isEmpty() && block == null) {
-            block = chest(client);
+            block = chest(client, items -> items.stream()
+                    .anyMatch(stack -> !stack.isEmpty() && rest.stream().anyMatch(need -> need.test().test(stack))));
             timer = 0;
             attempts = 0;
         }
@@ -523,7 +592,7 @@ final class Chores {
                 || stack.isIn(ItemTags.PICKAXES) || stack.isIn(ItemTags.SHOVELS) || stack.isIn(ItemTags.HOES)
                 || stack.getItem() instanceof ArrowItem || stack.isOf(Items.BOW) || stack.isOf(Items.CROSSBOW)
                 || stack.isOf(Items.SHIELD) || stack.isOf(Items.TOTEM_OF_UNDYING) || stack.isOf(Items.FISHING_ROD)
-                || stack.isOf(Items.POTION) || stack.isOf(Items.SPLASH_POTION);
+                || stack.isOf(Items.POTION) || stack.isOf(Items.SPLASH_POTION) || stack.isOf(Items.LINGERING_POTION);
     }
 
     private static boolean hasLoot(ClientPlayerEntity self) {
@@ -549,6 +618,7 @@ final class Chores {
                     return;
                 }
             }
+            remember(client, handler);
             leave(client);
             return;
         }
@@ -557,7 +627,7 @@ final class Chores {
             return;
         }
         if (block == null) {
-            block = chest(client);
+            block = chest(client, items -> items.stream().anyMatch(ItemStack::isEmpty));
             timer = 0;
             attempts = 0;
             if (block == null) {
@@ -568,17 +638,19 @@ final class Chores {
         visit(client);
     }
 
-    /** @return false, якщо такого зілля бот не вміє */
-    boolean wantPotion(String name, boolean throwable) {
-        switch (name) {
-            case "healing" -> { potion = Potions.HEALING; effect = Items.GLISTERING_MELON_SLICE; }
-            case "strength" -> { potion = Potions.STRENGTH; effect = Items.BLAZE_POWDER; }
-            case "speed" -> { potion = Potions.SWIFTNESS; effect = Items.SUGAR; }
-            case "fire" -> { potion = Potions.FIRE_RESISTANCE; effect = Items.MAGMA_CREAM; }
-            case "regen" -> { potion = Potions.REGENERATION; effect = Items.GHAST_TEAR; }
-            default -> { return false; }
+    /** @return false, якщо такого зілля не буває */
+    boolean wantPotion(String name, String wantedForm, String variant) {
+        recipe = Brews.ALL.get(name);
+        if (recipe == null) return false;
+        chain = new ArrayList<>(recipe.steps());
+        potion = recipe.base();
+        if (!variant.equals("normal")) {
+            boolean longer = variant.equals("long");
+            potion = longer ? recipe.longer() : recipe.stronger();
+            if (potion == null) return false;
+            chain.add(new Brews.Step(recipe.base(), longer ? Items.REDSTONE : Items.GLOWSTONE_DUST, potion));
         }
-        splash = throwable;
+        form = wantedForm.equals("lingering") ? 2 : wantedForm.equals("splash") ? 1 : 0;
         return true;
     }
 
@@ -649,12 +721,15 @@ final class Chores {
         ScreenHandler handler = self.currentScreenHandler;
         if (!(handler instanceof BrewingStandScreenHandler stand)) {
             if (!gathered && block == null) {
-                List<Need> wanted = new ArrayList<>(List.of(
-                        new Need(s -> water(s) || s.isOf(Items.GLASS_BOTTLE), 3),
-                        new Need(s -> s.isOf(Items.NETHER_WART), 1),
-                        new Need(s -> s.isOf(Items.BLAZE_POWDER), effect == Items.BLAZE_POWDER ? 2 : 1),
-                        new Need(s -> s.isOf(effect), 1)));
-                if (splash) wanted.add(new Need(s -> s.isOf(Items.GUNPOWDER), 1));
+                // скільки кожного інгредієнта треба (порошок ифрита ще й паливо)
+                java.util.Map<Item, Integer> count = new java.util.LinkedHashMap<>();
+                count.merge(Items.BLAZE_POWDER, 1, Integer::sum);
+                for (Brews.Step part : chain) count.merge(part.ingredient(), 1, Integer::sum);
+                if (form > 0) count.merge(Items.GUNPOWDER, 1, Integer::sum);
+                if (form > 1) count.merge(Items.DRAGON_BREATH, 1, Integer::sum);
+                List<Need> wanted = new ArrayList<>();
+                wanted.add(new Need(stack -> water(stack) || stack.isOf(Items.GLASS_BOTTLE), 3));
+                count.forEach((item, amount) -> wanted.add(new Need(stack -> stack.isOf(item), amount)));
                 if (!missing(self, wanted).isEmpty()) {
                     startGather(client, wanted);
                     return;
@@ -703,14 +778,20 @@ final class Chores {
         }
         if (bottles == 0) {
             finish(client, "Немає пляшок з водою");
-        } else if (water(first)) {
-            insert(client, handler, 3, Items.NETHER_WART);
-        } else if (isPotion(first, Potions.AWKWARD)) {
-            insert(client, handler, 3, effect);
-        } else if (!isPotion(first, potion)) {
+            return;
+        }
+        for (Brews.Step part : chain) {
+            if (isPotion(first, part.from())) {
+                insert(client, handler, 3, part.ingredient());
+                return;
+            }
+        }
+        if (!isPotion(first, potion)) {
             finish(client, "У стійці чуже зілля");
-        } else if (splash && first.isOf(Items.POTION)) {
+        } else if (form > 0 && first.isOf(Items.POTION)) {
             insert(client, handler, 3, Items.GUNPOWDER);
+        } else if (form > 1 && first.isOf(Items.SPLASH_POTION)) {
+            insert(client, handler, 3, Items.DRAGON_BREATH);
         } else {
             for (int i = 0; i < 3; i++) {
                 client.interactionManager.clickSlot(handler.syncId, i, 0, SlotActionType.QUICK_MOVE, self);
