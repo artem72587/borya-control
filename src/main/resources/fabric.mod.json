@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "borya_control",
-  "version": "5.0.0",
+  "version": "5.0.1",
   "name": "Borya Control",
   "description": "Керування другим клієнтом через Baritone",
   "environment": "client",

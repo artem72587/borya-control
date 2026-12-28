@@ -80,6 +80,8 @@ final class BotBrain {
     private Vec3d stuckFrom;
     private long stuckSince;
     private long walkUntil;
+    private String note = "";
+    private long noteUntil;
     private long storeAt;
     private boolean direct;
     private long runupUntil;
@@ -369,7 +371,7 @@ final class BotBrain {
     private String startChore(Chores.Kind kind, String newTask) {
         stop();
         MinecraftClient client = MinecraftClient.getInstance();
-        chore = new Chores(kind, config, this::path, text -> announce(client, "loot", text));
+        chore = new Chores(kind, config, this::path, text -> tell(client, text));
         task = newTask;
         return "Бот " + newTask;
     }
@@ -919,6 +921,17 @@ final class BotBrain {
             }
         }
         return true;
+    }
+
+    /** Результат заняття видно в головному клієнті, навіть якщо /msg вимкнено. */
+    private void tell(MinecraftClient client, String text) {
+        note = text;
+        noteUntil = tick + 400;
+        JsonObject message = new JsonObject();
+        message.addProperty("type", "result");
+        message.addProperty("text", client.getSession().getUsername() + ": " + text);
+        BoryaControlClient.reply(message);
+        announce(client, "loot", text);
     }
 
     private void think(MinecraftClient client) {
@@ -1587,6 +1600,7 @@ final class BotBrain {
         status.addProperty("type", "status");
         status.addProperty("name", client.getSession().getUsername());
         status.addProperty("hp", client.player == null ? "-" : String.valueOf(Math.round(client.player.getHealth())));
+        if (tick < noteUntil) text += " | " + note;
         status.addProperty("task", text);
         boolean busy = manual || retreating || lastVictim != null && lastVictim.isAlive();
         if (client.player != null && client.player.isAlive() && !busy) {

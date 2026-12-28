@@ -256,7 +256,7 @@ final class Chores {
 
     /** Підходить до блоку; true, коли вже можна клікати. */
     private boolean approach(MinecraftClient client) {
-        if (client.player.getEyePos().squaredDistanceTo(Vec3d.ofCenter(block)) <= 16) {
+        if (client.player.getEyePos().squaredDistanceTo(Vec3d.ofCenter(block)) <= 19) {
             BaritoneBridge.execute("stop");
             return true;
         }
@@ -270,8 +270,8 @@ final class Chores {
         BlockPos best = null;
         for (BlockPos pos : BlockPos.iterate(target.add(-2, -3, -2), target.add(2, 1, 2))) {
             if (!passable(client, pos) || !passable(client, pos.up()) || passable(client, pos.down())
-                    || !client.world.getFluidState(pos).isEmpty()
-                    || Vec3d.ofBottomCenter(pos).add(0, 1.6, 0).squaredDistanceTo(Vec3d.ofCenter(target)) > 14) continue;
+                    || client.world.getFluidState(pos).isOf(Fluids.LAVA)
+                    || Vec3d.ofBottomCenter(pos).add(0, 1.6, 0).squaredDistanceTo(Vec3d.ofCenter(target)) > 18) continue;
             if (best == null || pos.getSquaredDistance(client.player.getBlockPos())
                     < best.getSquaredDistance(client.player.getBlockPos())) {
                 best = pos.toImmutable();
