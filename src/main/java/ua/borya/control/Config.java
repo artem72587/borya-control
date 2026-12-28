@@ -37,6 +37,8 @@ public final class Config {
     public boolean chatOrders = true;
     /** бот запам'ятовує власника між запусками */
     public String owner = "";
+    /** позначка, яка є лише в рядках кланового чату; порожньо = будь-який чат */
+    public String clanChat = "";
     /** боти діляться їжею та спорядженням */
     public boolean share = true;
     /** список ботів на екрані */
@@ -94,6 +96,7 @@ public final class Config {
         if (config.blueprint == null) config.blueprint = new java.util.ArrayList<>();
         if (config.stats == null) config.stats = new java.util.TreeMap<>();
         config.stats.values().removeIf(v -> v == null || v.length != 6);
+        if (config.clanChat == null) config.clanChat = "";
         return config;
     }
 
@@ -123,6 +126,12 @@ public final class Config {
 
     private static boolean has(Set<String> set, String name) {
         return set.stream().anyMatch(t -> t.equalsIgnoreCase(name));
+    }
+
+    public boolean fromClanChat(String line) {
+        if (clanChat.isBlank()) return true;
+        int at = line.indexOf('»');
+        return (at < 0 ? line : line.substring(0, at)).toLowerCase().contains(clanChat.toLowerCase());
     }
 
     public boolean isTeammate(String name) {

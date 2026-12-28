@@ -16,7 +16,7 @@ import java.util.Set;
 final class PlayersScreen extends Screen {
     private static final int ROWS = 8;
     private final Screen parent;
-    private TextFieldWidget search;
+    private TextFieldWidget search, clanChat;
     private final ButtonWidget[][] rows = new ButtonWidget[ROWS][5];
     private List<String> names = List.of();
     private int page;
@@ -71,6 +71,11 @@ final class PlayersScreen extends Screen {
             sync();
         });
         button("Назад", left + 162, 208, 158, this::close);
+        clanChat = field(clanChat, left, 226, 190, config.clanChat, "позначка кланчату");
+        button("Зберегти кланчат", left + 194, 226, 126, () -> {
+            config.clanChat = clanChat.getText().strip();
+            sync();
+        });
         refresh();
     }
 

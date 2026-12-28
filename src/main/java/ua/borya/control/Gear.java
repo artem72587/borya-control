@@ -154,6 +154,10 @@ final class Gear {
         });
     }
 
+    static int count(ClientPlayerEntity self, java.util.function.Predicate<ItemStack> wanted) {
+        return best(self, stack -> wanted.test(stack) ? 1 : 0);
+    }
+
     static int count(ClientPlayerEntity self, net.minecraft.item.Item item) {
         return best(self, stack -> stack.isOf(item) ? 1 : 0);
     }

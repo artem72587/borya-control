@@ -28,7 +28,7 @@ final class Raid {
 
     static void chat(MinecraftClient client, BotBrain brain, String text) {
         Config config = BoryaControlClient.config;
-        if (!config.chatOrders || client.player == null || System.currentTimeMillis() - lastAt < 60_000) return;
+        if (!config.chatOrders || !config.fromClanChat(text) || client.player == null || System.currentTimeMillis() - lastAt < 60_000) return;
         Matcher line = LINE.matcher(text);
         if (!line.find() || !WORD.matcher(line.group(2)).find()) return;
         String sender = line.group(1);

@@ -80,6 +80,10 @@ final class BotBrain {
     private Vec3d stuckFrom;
     private long stuckSince;
     private long walkUntil;
+    private String requestFrom = "";
+    private String requestWhat = "";
+    private long requestUntil;
+    private long requestAt;
     private String note = "";
     private long noteUntil;
     private long storeAt;
@@ -151,6 +155,7 @@ final class BotBrain {
         config.autoSell = message.get("autoSell").getAsBoolean();
         config.clanTag = message.get("clanTag").getAsString();
         config.weapon = message.get("weapon").getAsString();
+        if (message.has("clanChat")) config.clanChat = message.get("clanChat").getAsString();
         config.noBreak.clear();
         for (JsonElement claim : message.getAsJsonArray("noBreak")) config.noBreak.add(claim.getAsString());
         if (type.equals("clearClaims")) {
@@ -647,18 +652,24 @@ final class BotBrain {
     /** «захисти мене», «тпа до мене», «борі стоп» від власника, друзів і клану. */
     void chat(MinecraftClient client, String sender, String text) {
         if (!config.chatOrders || manual || client.player == null || client.getNetworkHandler() == null
-                || tick - chatAt < 60) return;
+                || tick - chatAt < 60 || !config.fromClanChat(text)) return;
+        var line = CHAT_LINE.matcher(text);
         String lower = text.toLowerCase();
+        if (line.find()) {
+            if (sender == null) sender = line.group(1);
+            lower = line.group(2).toLowerCase();
+        }
+        String wanted = wanted(lower);
         boolean protect = lower.matches("(?s).*(защити меня|захисти мене).*");
         boolean come = lower.matches("(?s).*(тпа ко мне|тпа до мене|тп ко мне|тп до мене|боря ко мне|боря до мене).*");
         boolean halt = lower.matches("(?s).*(боря стоп|бори стоп|борі стоп).*");
-        if (!protect && !come && !halt) return;
+        if (!protect && !come && !halt && wanted == null) return;
         if (sender == null) {
             // серверний чат без автора: відправник - нік, що стоїть у рядку першим
             int first = Integer.MAX_VALUE;
             for (var entry : client.getNetworkHandler().getPlayerList()) {
                 String name = entry.getProfile().name();
-                int at = lower.indexOf(name.toLowerCase());
+                int at = text.toLowerCase().indexOf(name.toLowerCase());
                 if (at >= 0 && at < first) {
                     first = at;
                     sender = name;
@@ -669,12 +680,110 @@ final class BotBrain {
         owner = config.owner;
         if (!sender.equalsIgnoreCase(config.owner) && !config.isTeammate(sender)) return;
         chatAt = tick;
+        if (wanted != null) {
+            if (Gear.count(client.player, stack -> fits(stack, wanted)) < 0) return;
+            requestFrom = sender;
+            requestWhat = wanted;
+            requestUntil = tick + 600;
+            requestAt = 0;
+            if (findPlayer(client, sender) == null) tpa(client, sender);
+            return;
+        }
+        requestFrom = "";
         stop();
         if (halt) return;
         combat = Combat.PROTECT;
         target = sender;
         task = "захищає " + sender;
         if (come || findPlayer(client, sender) == null) tpa(client, sender);
+    }
+
+    private static final java.util.regex.Pattern CHAT_LINE =
+            java.util.regex.Pattern.compile("([A-Za-z0-9_]{3,16})\\s*»\\s*(.*)");
+
+    /** Що просять у чаті («дай хил»), або null. */
+    private static String wanted(String said) {
+        var match = java.util.regex.Pattern.compile("(?<!\\p{L})дай(?:те)?\\s+(?:мне\\s+|мені\\s+)?(\\p{L}+)").matcher(said);
+        if (!match.find()) return null;
+        String word = match.group(1);
+        if (word.matches("хил|хіл|хп|hp|heal|зелье|зелья|зілля|зіля|лікування|лечилку")) return "heal";
+        if (word.matches("силу|силка|сила")) return "strength";
+        if (word.matches("скорость|швидкість|speed")) return "speed";
+        if (word.matches("огнестойкость|вогнестійкість|огнестойку")) return "fire";
+        if (word.matches("еду|їжу|їсти|поесть|покушать|жрать|хавку")) return "food";
+        if (word.matches("тотем")) return "totem";
+        if (word.matches("стрелы|стріли|стрел|стріл")) return "arrow";
+        if (word.matches("яблоко|яблуко|гепл|геплу")) return "gapple";
+        return null;
+    }
+
+    private static boolean fits(ItemStack stack, String what) {
+        return switch (what) {
+            case "food" -> stack.get(net.minecraft.component.DataComponentTypes.FOOD) != null
+                    && !stack.isOf(Items.GOLDEN_APPLE) && !stack.isOf(Items.ENCHANTED_GOLDEN_APPLE)
+                    && !stack.isOf(Items.ROTTEN_FLESH);
+            case "totem" -> stack.isOf(Items.TOTEM_OF_UNDYING);
+            case "arrow" -> stack.getItem() instanceof net.minecraft.item.ArrowItem;
+            case "gapple" -> stack.isOf(Items.GOLDEN_APPLE);
+            default -> {
+                var contents = stack.get(net.minecraft.component.DataComponentTypes.POTION_CONTENTS);
+                if (contents == null || !stack.isOf(Items.POTION) && !stack.isOf(Items.SPLASH_POTION)
+                        && !stack.isOf(Items.LINGERING_POTION)) yield false;
+                var effect = switch (what) {
+                    case "strength" -> StatusEffects.STRENGTH;
+                    case "speed" -> StatusEffects.SPEED;
+                    case "fire" -> StatusEffects.FIRE_RESISTANCE;
+                    default -> StatusEffects.INSTANT_HEALTH;
+                };
+                for (var instance : contents.getEffects()) {
+                    if (instance.getEffectType().equals(effect)
+                            || what.equals("heal") && instance.getEffectType().equals(StatusEffects.REGENERATION)) {
+                        yield true;
+                    }
+                }
+                yield false;
+            }
+        };
+    }
+
+    /** Несе прохане тому, хто написав у чаті, і кидає під ноги. */
+    private boolean deliver(MinecraftClient client, ClientPlayerEntity self) {
+        if (requestFrom.isEmpty() || tick < stillUntil) return false;
+        if (tick > requestUntil) {
+            requestFrom = "";
+            return false;
+        }
+        var player = findPlayer(client, requestFrom);
+        if (player == null) return false;
+        interrupt(client);
+        if (self.distanceTo(player) > 3 || !self.canSee(player)) {
+            requestAt = 0;
+            path("goto " + player.getBlockX() + " " + player.getBlockY() + " " + player.getBlockZ());
+            return true;
+        }
+        if (!lastPath.isEmpty()) {
+            BaritoneBridge.execute("stop");
+            lastPath = "";
+        }
+        if (self.isUsingItem() || self.currentScreenHandler != self.playerScreenHandler) return true;
+        look(self, player.getEntityPos().add(0, 0.4, 0));
+        if (requestAt == 0) {
+            requestAt = tick + 5;
+        } else if (tick >= requestAt) {
+            int left = requestWhat.equals("food") ? 8 : requestWhat.equals("arrow") ? 16 : 3;
+            for (int i = 35; i >= 0 && left > 0; i--) {
+                ItemStack stack = self.getInventory().getStack(i);
+                if (!fits(stack, requestWhat)) continue;
+                int count = Math.min(left, stack.getCount());
+                for (int n = 0; n < count; n++) {
+                    client.interactionManager.clickSlot(self.playerScreenHandler.syncId, i < 9 ? 36 + i : i, 0,
+                            net.minecraft.screen.slot.SlotActionType.THROW, self);
+                }
+                left -= count;
+            }
+            requestFrom = "";
+        }
+        return true;
     }
 
     /** Один блок ламає Baritone: він сам вибирає інструмент і тримає копання. */
@@ -1076,7 +1185,7 @@ final class BotBrain {
             }
         }
         if (afterKill(client, self)) return;
-        if (give(client, self) || fetch(client, self)) return;
+        if (deliver(client, self) || give(client, self) || fetch(client, self)) return;
         idle(client, self);
         unstick(client, self);
         separate(client, self);
