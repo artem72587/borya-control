@@ -9,7 +9,8 @@
     "client": [
       "ua.borya.control.BoryaControlClient",
       "ua.borya.control.MineCycle",
-      "ua.borya.control.RaidAlarm"
+      "ua.borya.control.RaidAlarm",
+      "ua.borya.control.PearlChase"
     ]
   },
   "depends": {
