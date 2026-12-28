@@ -11,7 +11,8 @@
       "ua.borya.control.MineCycle",
       "ua.borya.control.RaidAlarm",
       "ua.borya.control.PearlChase",
-      "ua.borya.control.LavaTrap"
+      "ua.borya.control.LavaTrap",
+      "ua.borya.control.HelpCall"
     ]
   },
   "depends": {
