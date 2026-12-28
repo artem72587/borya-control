@@ -26,3 +26,52 @@ tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
     options.release = 21
 }
+
+// Інші моди вкладаються всередину jar мода (META-INF/jars): Fabric завантажує їх сам.
+def bundled = layout.buildDirectory.dir('bundled')
+
+tasks.register('fetchMods') {
+    outputs.dir(bundled)
+    doLast {
+        def dir = bundled.get().asFile
+        dir.deleteDir()
+        dir.mkdirs()
+        def open = { String url ->
+            def connection = new URL(url).openConnection()
+            connection.setRequestProperty('User-Agent', 'artem72587/borya-control')
+            connection.inputStream
+        }
+        def save = { String url, String name ->
+            open(url).withCloseable { input -> new File(dir, name).withOutputStream { it << input } }
+            println "bundled ${name}"
+        }
+        def query = 'loaders=%5B%22fabric%22%5D&game_versions=%5B%221.21.11%22%5D'
+        ['fabric-api', 'litematica', 'malilib', 'dynamic-fps', 'ferrite-core'].each { slug ->
+            def versions = new groovy.json.JsonSlurper().parse(open("https://api.modrinth.com/v2/project/${slug}/version?${query}"))
+            if (!versions) throw new GradleException("No 1.21.11 Fabric version of ${slug}")
+            def file = versions[0].files.find { it.primary } ?: versions[0].files[0]
+            save(file.url, file.filename)
+        }
+        def baritone = 'baritone-api-fabric-1.17.0.jar'
+        save("https://github.com/cabaletta/baritone/releases/download/v1.17.0/${baritone}", baritone)
+    }
+}
+
+processResources {
+    dependsOn 'fetchMods'
+    inputs.dir(bundled)
+    doLast {
+        def file = new File(destinationDir, 'fabric.mod.json')
+        def json = new groovy.json.JsonSlurper().parse(file, 'UTF-8')
+        json.jars = bundled.get().asFile.listFiles().findAll { it.name.endsWith('.jar') }.sort()
+                .collect { [file: 'META-INF/jars/' + it.name] }
+        file.setText(groovy.json.JsonOutput.toJson(json), 'UTF-8')
+    }
+}
+
+jar {
+    dependsOn 'fetchMods'
+    from(bundled) {
+        into 'META-INF/jars'
+    }
+}
