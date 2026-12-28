@@ -1,15 +1,14 @@
 {
   "schemaVersion": 1,
   "id": "borya_control",
-  "version": "4.8.0",
+  "version": "5.0.0",
   "name": "Borya Control",
   "description": "Керування другим клієнтом через Baritone",
   "environment": "client",
   "entrypoints": {
     "client": [
       "ua.borya.control.BoryaControlClient",
-      "ua.borya.control.MineCycle",
-      "ua.borya.control.RaidAlarm"
+      "ua.borya.control.MineCycle"
     ]
   },
   "depends": {

@@ -53,6 +53,7 @@ final class Raid {
         order.addProperty("arg", client.player.getX() + " " + client.player.getY() + " "
                 + client.player.getZ() + " " + RADIUS);
         order.addProperty("owner", config.owner);
+        order.add("bots", new com.google.gson.JsonArray());
         order.add("enemies", gson.toJsonTree(config.enemies));
         order.addProperty("autoDefend", config.autoDefend);
         order.addProperty("chatOrders", config.chatOrders);

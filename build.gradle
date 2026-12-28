@@ -2,7 +2,7 @@ plugins {
     id 'fabric-loom' version '1.14-SNAPSHOT'
 }
 
-version = '4.8.0'
+version = '5.0.0'
 group = 'ua.borya'
 
 base {
@@ -46,7 +46,7 @@ tasks.register('fetchMods') {
             println "bundled ${name}"
         }
         def query = 'loaders=%5B%22fabric%22%5D&game_versions=%5B%221.21.11%22%5D'
-        ['fabric-api', 'litematica', 'malilib', 'dynamic-fps', 'ferrite-core'].each { slug ->
+        ['fabric-api', 'litematica', 'malilib', 'ferrite-core'].each { slug ->
             def versions = new groovy.json.JsonSlurper().parse(open("https://api.modrinth.com/v2/project/${slug}/version?${query}"))
             if (!versions) throw new GradleException("No 1.21.11 Fabric version of ${slug}")
             def file = versions[0].files.find { it.primary } ?: versions[0].files[0]
