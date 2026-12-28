@@ -71,9 +71,20 @@ final class PlayersScreen extends Screen {
             sync();
         });
         button("Назад", left + 162, 208, 158, this::close);
-        clanChat = field(clanChat, left, 226, 190, config.clanChat, "позначка кланчату");
-        button("Зберегти кланчат", left + 194, 226, 126, () -> {
+        clanChat = field(clanChat, left, 226, 110, config.clanChat, "позначка кланчату");
+        button("Зберегти", left + 114, 226, 66, () -> {
             config.clanChat = clanChat.getText().strip();
+            sync();
+        });
+        button("З мого рядка в кланчаті", left + 184, 226, 136, () -> {
+            String mark = BoryaControlClient.ownChatMark();
+            if (mark.isEmpty()) {
+                BoryaControlClient.lastMessage = "Спершу напишіть щось у клановий чат";
+                return;
+            }
+            config.clanChat = mark;
+            clanChat.setText(mark);
+            BoryaControlClient.lastMessage = "Кланчат: " + mark;
             sync();
         });
         refresh();

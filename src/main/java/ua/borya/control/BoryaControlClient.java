@@ -271,6 +271,7 @@ public final class BoryaControlClient implements ClientModInitializer {
             return net.minecraft.util.ActionResult.PASS;
         });
         net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.GAME.register((text, overlay) -> {
+            if (config.mode == Config.Mode.CONTROLLER && !overlay) rememberOwnLine(text.getString());
             if (config.mode == Config.Mode.BOT && !overlay) {
                 brain.chat(MinecraftClient.getInstance(), null, text.getString());
                 Raid.chat(MinecraftClient.getInstance(), brain, text.getString());
@@ -278,6 +279,7 @@ public final class BoryaControlClient implements ClientModInitializer {
         });
         net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.CHAT.register(
                 (text, signed, sender, params, time) -> {
+                    if (config.mode == Config.Mode.CONTROLLER) rememberOwnLine(text.getString());
                     if (config.mode == Config.Mode.BOT) {
                         brain.chat(MinecraftClient.getInstance(), sender == null ? null : sender.name(),
                                 text.getString());
@@ -406,5 +408,28 @@ public final class BoryaControlClient implements ClientModInitializer {
         } catch (RuntimeException e) {
             lastMessage = "Некоректне повідомлення: " + e.getMessage();
         }
+    }
+
+    /** останній рядок чату, який написав сам власник */
+    private static String ownLine = "";
+
+    private static void rememberOwnLine(String text) {
+        var self = MinecraftClient.getInstance().player;
+        if (self == null) return;
+        String clean = net.minecraft.util.Formatting.strip(text).strip();
+        int arrow = clean.indexOf('»');
+        if (arrow > 0 && clean.substring(0, arrow).strip().toLowerCase()
+                .endsWith(self.getGameProfile().name().toLowerCase())) {
+            ownLine = clean;
+        }
+    }
+
+    /** Значок, з якого починається останній власний рядок, або порожньо. */
+    static String ownChatMark() {
+        int space = ownLine.indexOf(' ');
+        var self = MinecraftClient.getInstance().player;
+        if (space <= 0 || self == null) return "";
+        String first = ownLine.substring(0, space);
+        return first.equalsIgnoreCase(self.getGameProfile().name()) ? "" : first;
     }
 }

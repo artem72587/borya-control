@@ -84,6 +84,9 @@ final class BotBrain {
     private String requestWhat = "";
     private long requestUntil;
     private long requestAt;
+    private final Ride ride = new Ride();
+    private boolean floating;
+    private String rideOrder = "";
     private String note = "";
     private long noteUntil;
     private long storeAt;
@@ -197,6 +200,10 @@ final class BotBrain {
             acceptCommand = arg + " " + owner;
             acceptIn = 30;
             return "";
+        }
+        if (type.equals("ride") || type.equals("dismount")) {
+            ride.mount(type.equals("ride"));
+            return type.equals("ride") ? "Сідає на гаста або в човен" : "Злазить";
         }
         if (type.equals("assist")) {
             if (manual || !config.autoDefend) return "";
@@ -438,8 +445,47 @@ final class BotBrain {
                 && !acceptCommand.matches("(?i)(l|log|login|reg|register)( .*)?")) {
             client.player.networkHandler.sendChatCommand(acceptCommand);
         }
-        think(client);
+        if (!riding(client)) think(client);
         if (!drove && driving) halt(client);
+        floatUp(client);
+    }
+
+    /** Під водою без діла тримаємо стрибок, щоб виплисти. */
+    private void floatUp(MinecraftClient client) {
+        boolean up = !manual && chore == null && client.player != null && client.player.isSubmergedInWater()
+                && !client.player.hasVehicle();
+        if (up) client.options.jumpKey.setPressed(true);
+        else if (floating && client.options != null && !driving) client.options.jumpKey.setPressed(false);
+        floating = up;
+    }
+
+    private boolean riding(MinecraftClient client) {
+        ClientPlayerEntity self = client.player;
+        if (manual || paused || self == null || client.world == null || tick < stillUntil) return false;
+        Entity leader = null;
+        Vec3d goal = null;
+        if ((combat == Combat.FOLLOW || combat == Combat.PROTECT) && !target.isEmpty()) {
+            leader = findPlayer(client, target);
+        }
+        if (leader == null && resumeCommand.startsWith("follow player ")) {
+            leader = findPlayer(client, resumeCommand.substring(14));
+        }
+        if (leader != null) {
+            goal = leader.getEntityPos();
+        } else if (resumeCommand.matches("goto -?\\d+ -?\\d+ -?\\d+")) {
+            String[] p = resumeCommand.split(" ");
+            goal = new Vec3d(Integer.parseInt(p[1]) + 0.5, Integer.parseInt(p[2]), Integer.parseInt(p[3]) + 0.5);
+        }
+        // верхи Baritone лише заважає керувати
+        if (self.hasVehicle() && !resumeCommand.equals(rideOrder)) {
+            BaritoneBridge.execute("stop");
+            lastPath = "";
+        }
+        rideOrder = self.hasVehicle() ? resumeCommand : "";
+        // поки тіки йдуть повз think(), лічильник часу все одно має рухатись
+        if (!ride.tick(client, goal, leader)) return false;
+        tick++;
+        return true;
     }
 
     private void halt(MinecraftClient client) {
@@ -653,6 +699,7 @@ final class BotBrain {
     void chat(MinecraftClient client, String sender, String text) {
         if (!config.chatOrders || manual || client.player == null || client.getNetworkHandler() == null
                 || tick - chatAt < 60 || !config.fromClanChat(text)) return;
+        text = net.minecraft.util.Formatting.strip(text);
         var line = CHAT_LINE.matcher(text);
         String lower = text.toLowerCase();
         if (line.find()) {
@@ -663,7 +710,9 @@ final class BotBrain {
         boolean protect = lower.matches("(?s).*(защити меня|захисти мене).*");
         boolean come = lower.matches("(?s).*(тпа ко мне|тпа до мене|тп ко мне|тп до мене|боря ко мне|боря до мене).*");
         boolean halt = lower.matches("(?s).*(боря стоп|бори стоп|борі стоп).*");
-        if (!protect && !come && !halt && wanted == null) return;
+        boolean sit = lower.matches("(?s).*(боря сідай|боря сядай|боря садись).*");
+        boolean off = lower.matches("(?s).*(боря злізь|боря злазь|боря слезь).*");
+        if (!protect && !come && !halt && !sit && !off && wanted == null) return;
         if (sender == null) {
             // серверний чат без автора: відправник - нік, що стоїть у рядку першим
             int first = Integer.MAX_VALUE;
@@ -680,6 +729,10 @@ final class BotBrain {
         owner = config.owner;
         if (!sender.equalsIgnoreCase(config.owner) && !config.isTeammate(sender)) return;
         chatAt = tick;
+        if (sit || off) {
+            ride.mount(sit);
+            return;
+        }
         if (wanted != null) {
             if (Gear.count(client.player, stack -> fits(stack, wanted)) < 0) return;
             requestFrom = sender;
@@ -845,7 +898,7 @@ final class BotBrain {
             stuckFrom = null;
         }
         double x = dx / flat, z = dz / flat;
-        boolean jump = self.horizontalCollision || self.isSubmergedInWater();
+        boolean jump = self.horizontalCollision || self.isTouchingWater();
         boolean edge = self.isOnGround() && (lavaAt(client, self, x, z, 1) || !floorAt(client, self, x, z, 1));
         int landing = edge ? landing(client, self, x, z) : 0;
         if (edge && landing == 0) {

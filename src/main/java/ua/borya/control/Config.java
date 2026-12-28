@@ -130,8 +130,13 @@ public final class Config {
 
     public boolean fromClanChat(String line) {
         if (clanChat.isBlank()) return true;
-        int at = line.indexOf('»');
-        return (at < 0 ? line : line.substring(0, at)).toLowerCase().contains(clanChat.toLowerCase());
+        String clean = net.minecraft.util.Formatting.strip(line).strip().toLowerCase();
+        String mark = clanChat.toLowerCase();
+        if (clean.startsWith(mark)) return true;
+        // значок має стояти на початку, а слово - будь-де перед текстом
+        if (mark.codePoints().noneMatch(Character::isLetter)) return false;
+        int at = clean.indexOf('»');
+        return (at < 0 ? clean : clean.substring(0, at)).contains(mark);
     }
 
     public boolean isTeammate(String name) {
