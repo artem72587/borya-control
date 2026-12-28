@@ -78,7 +78,9 @@ public final class BoryaControlScreen extends Screen {
             BoryaControlClient.send("team", "");
         });
         button("Слідувати", left + 101, 152, 99, () -> player("follow"));
-        button("Іти до гравця", left, 170, 200, () -> player("goto_player"));
+        button("Іти до гравця", left, 170, 99, () -> player("goto_player"));
+        // схема з поля «назва схеми» будується там, де стоїте ви
+        button("Будувати тут", left + 101, 170, 99, this::buildHere);
 
         // Права колонка: Baritone
         block = field(block, right, 50, 130, "diamond_ore");
@@ -146,6 +148,17 @@ public final class BoryaControlScreen extends Screen {
             port.setText(String.valueOf(config.port));
         }
         BoryaControlClient.save();
+    }
+
+    private void buildHere() {
+        String file = schematic.getText().strip();
+        if (file.isEmpty() || file.contains(" ")) {
+            BoryaControlClient.lastMessage = "Впишіть назву схеми без пробілів";
+            return;
+        }
+        if (client.player == null) return;
+        var pos = client.player.getBlockPos();
+        BoryaControlClient.send("build", file + " " + pos.getX() + " " + pos.getY() + " " + pos.getZ());
     }
 
     private void player(String type) {
