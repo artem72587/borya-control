@@ -21,12 +21,15 @@ final class Ride {
     private boolean sneaking;
     private long useAt;
     private long wantedUntil;
+    private long stayOffUntil;
     private long tick;
 
     void mount(boolean on) {
         wanted = on;
         leaving = !on;
         wantedUntil = tick + 600;
+        // щоб одразу не сісти назад до того, за ким ідемо
+        stayOffUntil = on ? 0 : tick + 600;
     }
 
     /**
@@ -51,7 +54,9 @@ final class Ride {
         release(client);
         leaving = false;
         if (wanted && tick > wantedUntil) wanted = false;
-        if (self.currentScreenHandler != self.playerScreenHandler || self.isUsingItem()) return false;
+        if (tick < stayOffUntil || self.currentScreenHandler != self.playerScreenHandler || self.isUsingItem()) {
+            return false;
+        }
 
         // той, за ким ідемо, вже летить - сідаємо до нього
         Entity shared = leader == null ? null : leader.getVehicle();
