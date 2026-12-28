@@ -8,6 +8,10 @@ import net.minecraft.text.Text;
 
 /** Заняття, команди сервера та вибір, про що бот пише. */
 final class ActionsScreen extends Screen {
+    /** введене зберігається між відкриттями меню */
+    private static String lastCraft = "";
+    private static String lastCommand = "";
+
     private final Screen parent;
     private TextFieldWidget craft, command, sell, slots, clan;
 
@@ -25,12 +29,25 @@ final class ActionsScreen extends Screen {
         button("Рибалити", left + 105, 18, 100, () -> BoryaControlClient.send("fish", ""));
         button("Лутати скрині", left + 210, 18, 100, () -> BoryaControlClient.send("loot", ""));
 
-        craft = field(craft, left, 40, 205, "", "предмет і кількість: stick 8");
+        craft = field(craft, left, 40, 150, lastCraft, "предмет і кількість: stick 8");
+        button("Список", left + 155, 40, 50, () -> client.setScreen(new ItemPickerScreen(this, false, id -> {
+            craft.setText(id + " 1");
+            lastCraft = craft.getText();
+            clearAndInit();
+        })));
         button("Скрафтити", left + 210, 40, 100, () -> {
             if (!craft.getText().isBlank()) BoryaControlClient.send("craft", craft.getText().strip());
         });
 
-        command = field(command, left, 62, 205, "", "/команда сервера");
+        command = field(command, left, 62, 150, lastCommand, "/команда сервера");
+        button("Добути", left + 155, 62, 50, () -> client.setScreen(new ItemPickerScreen(this, true, id -> {
+            String block = id.replace("minecraft:", "");
+            // руда буває і в глибинному сланці
+            if (block.endsWith("_ore") && !block.startsWith("deepslate_") && !block.startsWith("nether_")) {
+                block += " deepslate_" + block;
+            }
+            BoryaControlClient.send("mine", block);
+        })));
         button("Виконати", left + 210, 62, 100, () -> {
             if (!command.getText().isBlank()) BoryaControlClient.send("command", command.getText().strip());
         });
@@ -109,8 +126,12 @@ final class ActionsScreen extends Screen {
         context.drawCenteredTextWithShadow(textRenderer, BoryaControlClient.lastMessage, width / 2, 197, 0xFFFFFF55);
     }
 
+    /** Esc і «Назад» зберігають усе введене. */
     @Override
     public void close() {
+        lastCraft = craft.getText();
+        lastCommand = command.getText();
+        save();
         client.setScreen(parent);
     }
 
