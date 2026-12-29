@@ -39,6 +39,9 @@ public final class Config {
     public String owner = "";
     /** позначка, яка є лише в рядках кланового чату; порожньо = будь-який чат */
     public String clanChat = "";
+    /** перед копанням питати сервер, чий тут регіон */
+    public boolean regionCheck;
+    public String regionCommand = "rg info";
     /** боти діляться їжею та спорядженням */
     public boolean share = true;
     /** список ботів на екрані */
@@ -97,6 +100,8 @@ public final class Config {
         if (config.stats == null) config.stats = new java.util.TreeMap<>();
         config.stats.values().removeIf(v -> v == null || v.length != 6);
         if (config.clanChat == null) config.clanChat = "";
+        if (config.regionCommand == null || config.regionCommand.isBlank()
+                || config.regionCommand.matches("(?i)(l|log|login|reg|register)( .*)?")) config.regionCommand = "rg info";
         return config;
     }
 

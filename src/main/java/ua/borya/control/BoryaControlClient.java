@@ -362,6 +362,7 @@ public final class BoryaControlClient implements ClientModInitializer {
         message.addProperty("autoSell", config.autoSell);
         message.addProperty("clanTag", config.clanTag);
         message.addProperty("clanChat", config.clanChat);
+        message.addProperty("regionCheck", config.regionCheck);
         message.addProperty("weapon", config.weapon);
         message.add("noBreak", GSON.toJsonTree(config.noBreak));
         link.send(GSON.toJson(message));

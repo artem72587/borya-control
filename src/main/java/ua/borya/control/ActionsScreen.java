@@ -51,8 +51,13 @@ final class ActionsScreen extends Screen {
         button("Виконати", left + 210, 62, 100, () -> {
             if (!command.getText().isBlank()) BoryaControlClient.send("command", command.getText().strip());
         });
-        button("/home", left, 82, 100, () -> BoryaControlClient.send("command", "home"));
-        button("/spawn", left + 105, 82, 100, () -> BoryaControlClient.send("command", "spawn"));
+        button("/home", left, 82, 48, () -> BoryaControlClient.send("command", "home"));
+        button("/spawn", left + 52, 82, 48, () -> BoryaControlClient.send("command", "spawn"));
+        button(config.regionCheck ? "Перевіряти РГ: так" : "Перевіряти РГ: ні", left + 105, 82, 100, () -> {
+            config.regionCheck = !config.regionCheck;
+            save();
+            clearAndInit();
+        });
 
         sell = field(sell, left, 110, 150, config.sellCommand, "команда продажу");
         slots = field(slots, left + 155, 110, 155, config.sellSlots, "слоти меню: 11,15");

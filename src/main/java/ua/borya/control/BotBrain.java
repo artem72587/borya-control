@@ -85,6 +85,11 @@ final class BotBrain {
     private long requestUntil;
     private long requestAt;
     private final Ride ride = new Ride();
+    private final List<String> regionReply = new ArrayList<>();
+    private long regionUntil;
+    private JsonObject regionOrder;
+    private boolean regionApproved;
+    private Vec3d regionAt;
     private boolean floating;
     private String rideOrder = "";
     private String note = "";
@@ -159,6 +164,7 @@ final class BotBrain {
         config.clanTag = message.get("clanTag").getAsString();
         config.weapon = message.get("weapon").getAsString();
         if (message.has("clanChat")) config.clanChat = message.get("clanChat").getAsString();
+        if (message.has("regionCheck")) config.regionCheck = message.get("regionCheck").getAsBoolean();
         config.noBreak.clear();
         for (JsonElement claim : message.getAsJsonArray("noBreak")) config.noBreak.add(claim.getAsString());
         if (type.equals("clearClaims")) {
@@ -216,6 +222,9 @@ final class BotBrain {
         manual = false;
         rally = null;
         stillUntil = 0;
+        regionOrder = null;
+        regionUntil = 0;
+        if (!regionApproved) regionAt = null;
         if (type.equals("stop")) {
             foes.clear();
             stop();
@@ -227,6 +236,11 @@ final class BotBrain {
                 || type.equals("build") || type.equals("area") || type.equals("raw") && changesBlocks(arg);
         if (digging && config.isProtected(client.player.getX(), client.player.getZ())) {
             return "Тут приват, не копаю";
+        }
+        if (digging && config.regionCheck && !regionApproved) {
+            regionOrder = message.deepCopy();
+            askRegion(client);
+            return "Перевіряю РГ...";
         }
         String result = switch (type) {
             case "store" -> startChore(Chores.Kind.STORE, "складає лут");
@@ -441,6 +455,7 @@ final class BotBrain {
 
     void tick(MinecraftClient client) {
         drove = false;
+        region(client);
         if (acceptIn > 0 && --acceptIn == 0 && client.player != null
                 && !acceptCommand.matches("(?i)(l|log|login|reg|register)( .*)?")) {
             client.player.networkHandler.sendChatCommand(acceptCommand);
@@ -457,6 +472,57 @@ final class BotBrain {
         if (up) client.options.jumpKey.setPressed(true);
         else if (floating && client.options != null && !driving) client.options.jumpKey.setPressed(false);
         floating = up;
+    }
+
+    private void askRegion(MinecraftClient client) {
+        regionReply.clear();
+        regionUntil = tick + 40;
+        regionAt = client.player.getEntityPos();
+        client.player.networkHandler.sendChatCommand(config.regionCommand);
+    }
+
+    /** Чекає відповідь сервера; під час копання перевіряє знову кожні 12 блоків. */
+    private void region(MinecraftClient client) {
+        if (client.player == null) return;
+        if (regionUntil == 0) {
+            if (config.regionCheck && regionAt != null && !manual && !paused && changesBlocks(resumeCommand)
+                    && client.player.getEntityPos().distanceTo(regionAt) > 12) {
+                BaritoneBridge.execute("pause");
+                askRegion(client);
+            }
+            return;
+        }
+        if (tick < regionUntil) return;
+        regionUntil = 0;
+        Boolean allowed = Region.allowed(regionReply, client.getSession().getUsername());
+        JsonObject order = regionOrder;
+        regionOrder = null;
+        if (allowed != null && allowed) {
+            if (order == null) {
+                BaritoneBridge.execute("resume");
+                return;
+            }
+            Vec3d at = regionAt;
+            regionApproved = true;
+            tell(client, handle(client, order));
+            regionApproved = false;
+            regionAt = at;
+            return;
+        }
+        if (order == null) {
+            stop();
+            BaritoneBridge.execute("stop");
+        }
+        String reply = String.join(" / ", regionReply);
+        tell(client, allowed != null ? "Чужий приват, не копаю"
+                : reply.isEmpty() ? "Сервер не відповів на /" + config.regionCommand + ", не копаю"
+                : "Не зрозумів відповідь РГ, не копаю: " + reply.substring(0, Math.min(150, reply.length())));
+    }
+
+    private static boolean fromPlayer(MinecraftClient client, String text) {
+        var line = CHAT_LINE.matcher(net.minecraft.util.Formatting.strip(text));
+        return line.find() && client.getNetworkHandler() != null
+                && client.getNetworkHandler().getPlayerListEntry(line.group(1)) != null;
     }
 
     private boolean riding(MinecraftClient client) {
@@ -563,6 +629,11 @@ final class BotBrain {
 
     /** Сервер відмовив у дії, поки бот копав: запам'ятовуємо приват і зупиняємось. */
     boolean serverMessage(MinecraftClient client, String text) {
+        // відповідь на перевірку регіону
+        if (regionUntil > 0) {
+            if (!fromPlayer(client, text)) regionReply.add(net.minecraft.util.Formatting.strip(text));
+            return false;
+        }
         if (client.player == null || tick - brokeAt > 40 || !config.isDenial(text)) return false;
         config.found.add((int) Math.floor(client.player.getX()) + " " + (int) Math.floor(client.player.getZ()) + " 12");
         brokeAt = -10_000;
@@ -1152,7 +1223,11 @@ final class BotBrain {
             double distance = self.distanceTo(mob);
             boolean visible = self.canSee(mob);
             if (nearest == null || distance < self.distanceTo(nearest)) nearest = mob;
-            if (!visible) continue;
+            if (!visible || mob instanceof AbstractClientPlayerEntity) {
+                if (visible && mob.getMainHandStack().getItem() instanceof net.minecraft.item.RangedWeaponItem
+                        && (shooter == null || distance < self.distanceTo(shooter))) shooter = mob;
+                continue;
+            }
             if (mob.getMaxHealth() > 60) score += 30;
             else if (mob instanceof CreeperEntity) score += distance < 7 ? 8 : 3;
             else if (mob instanceof RangedAttackMob) {
@@ -1162,6 +1237,16 @@ final class BotBrain {
         }
         float power = health + self.getArmor();
         danger = score == 0 ? "" : score >= power ? "висока" : score * 2 >= power ? "середня" : "низька";
+        // гравців оцінюємо за їхньою бронею та зброєю
+        List<LivingEntity> players = threats.stream().filter(e -> e instanceof AbstractClientPlayerEntity
+                && self.distanceTo(e) < 16 && self.canSee(e)).toList();
+        boolean hopeless = false;
+        if (!players.isEmpty()) {
+            double ratio = Threat.ratio(self, health, players);
+            hopeless = ratio < 0.5;
+            String level = ratio < 0.8 ? "висока" : ratio < 1.5 ? "середня" : "низька";
+            if (!danger.equals("висока") && !(danger.equals("середня") && level.equals("низька"))) danger = level;
+        }
 
         if (tick % 5 == 0) Gear.maintain(client, health <= config.retreatHp + 4 || danger.equals("висока"));
         if (paused) return;
@@ -1169,7 +1254,8 @@ final class BotBrain {
         boolean threatened = nearest != null && (self.distanceTo(nearest) < 8 || shooter != null);
         boolean totem = self.getOffHandStack().isOf(Items.TOTEM_OF_UNDYING);
         boolean supplies = hasHealing(self);
-        if (!retreating && (threatened && (health <= config.retreatHp && !supplies || health <= 4 && !totem))) {
+        if (!retreating && (threatened && (health <= config.retreatHp && !supplies || health <= 4 && !totem
+                || hopeless && health <= 12 && !totem))) {
             retreating = true;
             interrupt(client);
             warn(client, "У мене мало HP (" + Math.round(health) + "), небезпека! Не можу продовжувати, відступаю. Бережися!");
