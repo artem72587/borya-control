@@ -251,6 +251,23 @@ final class BotBrain {
             return "Перевіряю РГ...";
         }
         String result = switch (type) {
+            case "ahsell" -> {
+                if (!arg.matches("[1-9]\\d{0,8}")) yield "Ціна - це число";
+                stop();
+                int slot = Gear.best(client.player, stack -> {
+                    var contents = stack.get(net.minecraft.component.DataComponentTypes.POTION_CONTENTS);
+                    boolean potion = stack.isOf(Items.POTION) || stack.isOf(Items.SPLASH_POTION)
+                            || stack.isOf(Items.LINGERING_POTION);
+                    return potion && contents != null && !contents.getEffects().isEmpty()
+                            && contents.getEffects().iterator().hasNext() ? 1 : 0;
+                });
+                if (slot < 0 || !Gear.hold(client, slot)) yield "Немає зілля на продаж";
+                // сервер має спершу побачити зілля в руці
+                acceptCommand = "ah sell " + arg;
+                acceptIn = 15;
+                stillUntil = tick + 30;
+                yield "Виставляю зілля на аукціон за " + arg;
+            }
             case "store" -> startChore(Chores.Kind.STORE, "складає лут");
             case "scan" -> startChore(Chores.Kind.SCAN, "сканує склад");
             case "brew" -> {

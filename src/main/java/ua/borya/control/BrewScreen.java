@@ -3,6 +3,7 @@ package ua.borya.control;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
+import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.component.type.PotionContentsComponent;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
@@ -19,6 +20,7 @@ final class BrewScreen extends Screen {
     private static final String[] VARIANT_NAMES = {"звичайне", "довше", "сильніше"};
     private static int form;
     private static int variant;
+    private static String price = "";
 
     private record Icon(ItemStack stack, ButtonWidget button) {}
 
@@ -61,6 +63,13 @@ final class BrewScreen extends Screen {
         button("Сканувати склад", left, 178, 130, () -> BoryaControlClient.send("scan", ""));
         button("Скласти лут", left + 132, 178, 130, () -> BoryaControlClient.send("store", ""));
         button("Назад", left + 264, 178, 130, this::close);
+        TextFieldWidget field = new TextFieldWidget(textRenderer, left, 214, 130, 16, Text.empty());
+        field.setMaxLength(9);
+        field.setText(price);
+        field.setPlaceholder(Text.literal("ціна"));
+        field.setChangedListener(text -> price = text);
+        addDrawableChild(field);
+        button("Продати 1 зілля на /ah", left + 132, 214, 262, () -> BoryaControlClient.send("ahsell", price.strip()));
     }
 
     private ButtonWidget button(String label, int x, int y, int w, Runnable action) {

@@ -245,6 +245,7 @@ public final class BoryaControlClient implements ClientModInitializer {
         KeyBinding cornerKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.borya_control.corner", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_J, CATEGORY));
         Recorder.register();
+        MarketLog.register();
         Hud.register();
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
