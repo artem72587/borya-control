@@ -258,7 +258,7 @@ final class BotBrain {
                     var contents = stack.get(net.minecraft.component.DataComponentTypes.POTION_CONTENTS);
                     boolean potion = stack.isOf(Items.POTION) || stack.isOf(Items.SPLASH_POTION)
                             || stack.isOf(Items.LINGERING_POTION);
-                    return potion && contents != null && !contents.getEffects().isEmpty()
+                    return potion && contents != null
                             && contents.getEffects().iterator().hasNext() ? 1 : 0;
                 });
                 if (slot < 0 || !Gear.hold(client, slot)) yield "Немає зілля на продаж";
