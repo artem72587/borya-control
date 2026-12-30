@@ -268,6 +268,14 @@ final class BotBrain {
                 stillUntil = tick + 30;
                 yield "Виставляю зілля на аукціон за " + arg;
             }
+            case "bring" -> {
+                String started = startChore(Chores.Kind.BRING, "несе ресурси");
+                if (!chore.wantList(arg)) {
+                    stop();
+                    yield "Порожнє замовлення";
+                }
+                yield started;
+            }
             case "store" -> startChore(Chores.Kind.STORE, "складає лут");
             case "scan" -> startChore(Chores.Kind.SCAN, "сканує склад");
             case "brew" -> {

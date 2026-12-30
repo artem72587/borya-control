@@ -49,7 +49,7 @@ import java.util.function.Predicate;
 
 /** Мирні заняття бота: підбір речей, риболовля, продаж, лут скринь, крафт. */
 final class Chores {
-    enum Kind { COLLECT, FISH, SELL, LOOT, CRAFT, MACRO, STORE, BREW, GATHER, SCAN }
+    enum Kind { COLLECT, FISH, SELL, LOOT, CRAFT, MACRO, STORE, BREW, GATHER, SCAN, BRING }
 
     /** Пам'ять складу: що бот бачив у скрині та коли. */
     private record Seen(List<ItemStack> items, long at) {}
@@ -147,6 +147,7 @@ final class Chores {
             case BREW -> brew(client);
             case GATHER -> gather(client);
             case SCAN -> scan(client);
+            case BRING -> bring(client);
             case MACRO -> {
                 if (macro.tick(client)) {
                     done = true;
@@ -624,7 +625,7 @@ final class Chores {
             timer = 0;
             attempts = 0;
         }
-        if (rest.isEmpty() || block == null) {
+        if (rest.isEmpty() || block == null || self.getInventory().getEmptySlot() < 0) {
             phase = back;
             gathered = true;
             searched.clear();
@@ -634,6 +635,104 @@ final class Chores {
             return;
         }
         visit(client);
+    }
+
+    /** Що ще треба віддати замовнику. */
+    private final java.util.Map<Item, Integer> order = new java.util.LinkedHashMap<>();
+
+    /** @param list "предмет кількість;предмет кількість" */
+    boolean wantList(String list) {
+        for (String entry : list.split(";")) {
+            String[] p = entry.strip().split(" ");
+            Identifier id = p.length == 2 ? Identifier.tryParse(p[0]) : null;
+            if (id != null && Registries.ITEM.containsId(id) && p[1].matches("[1-9]\\d{0,5}")) {
+                order.put(Registries.ITEM.get(id), Integer.parseInt(p[1]));
+            }
+        }
+        return !order.isEmpty();
+    }
+
+    private String rest() {
+        StringBuilder text = new StringBuilder();
+        order.forEach((type, n) -> text.append(text.isEmpty() ? "" : ", ")
+                .append(new ItemStack(type).getName().getString()).append(" x").append(n));
+        return text.length() > 120 ? text.substring(0, 120) + "..." : text.toString();
+    }
+
+    /** Набирає зі скринь, несе замовнику, повторює, поки є що нести. */
+    private void bring(MinecraftClient client) {
+        ClientPlayerEntity self = client.player;
+        if (!gathered) {
+            List<Need> wanted = new ArrayList<>();
+            order.forEach((type, n) -> wanted.add(new Need(stack -> stack.isOf(type), n)));
+            startGather(client, wanted);
+            return;
+        }
+        if (order.isEmpty()) {
+            finish(client, "Приніс усе");
+            return;
+        }
+        boolean carrying = false;
+        for (int i = 0; i < 36; i++) carrying |= order.containsKey(self.getInventory().getStack(i).getItem());
+        if (!carrying) {
+            // щойно віддали все, що несли: пробуємо набрати ще
+            if (step > 0) {
+                step = 0;
+                gathered = false;
+                return;
+            }
+            finish(client, "Не знайшов у скринях: " + rest());
+            return;
+        }
+        Entity owner = null;
+        for (var player : client.world.getPlayers()) {
+            if (player != self && player.getGameProfile().name().equalsIgnoreCase(config.owner)) owner = player;
+        }
+        if (owner == null) {
+            report.accept("Набрав, але не бачу вас. Натисніть «ТПА боти»");
+            wait = 100;
+            return;
+        }
+        if (self.distanceTo(owner) > 3 || !self.canSee(owner)) {
+            path.accept("goto " + owner.getBlockX() + " " + owner.getBlockY() + " " + owner.getBlockZ());
+            wait = 10;
+            return;
+        }
+        BaritoneBridge.execute("stop");
+        Gear.look(self, owner.getEntityPos().add(0, 0.4, 0));
+        // спершу повертаємось обличчям, кидаємо наступним заходом
+        if (step++ == 0) {
+            wait = 5;
+            return;
+        }
+        for (int i = 0; i < 36; i++) {
+            ItemStack stack = self.getInventory().getStack(i);
+            Integer left = order.get(stack.getItem());
+            if (left == null) continue;
+            Item type = stack.getItem();
+            int slot = i < 9 ? 36 + i : i;
+            int count = stack.getCount();
+            if (count <= left) {
+                client.interactionManager.clickSlot(self.playerScreenHandler.syncId, slot, 1, SlotActionType.THROW, self);
+                left -= count;
+            } else {
+                for (int n = left; n > 0; n--) {
+                    client.interactionManager.clickSlot(self.playerScreenHandler.syncId, slot, 0, SlotActionType.THROW, self);
+                }
+                left = 0;
+            }
+            if (left == 0) order.remove(type);
+            else order.put(type, left);
+            wait = 3;
+            return;
+        }
+        step = 0;
+        if (order.isEmpty()) {
+            finish(client, "Приніс усе");
+            return;
+        }
+        gathered = false;
+        wait = 20;
     }
 
     /** Те, що бот лишає собі. */

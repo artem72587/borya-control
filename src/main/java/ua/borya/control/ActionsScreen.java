@@ -99,7 +99,8 @@ final class ActionsScreen extends Screen {
         button("Склад і зілля", left, 224, 100, () -> client.setScreen(new BrewScreen(this)));
         button("Гаст / човен", left + 105, 224, 100, () -> BoryaControlClient.send("ride", ""));
         button("Злізти", left + 210, 224, 100, () -> BoryaControlClient.send("dismount", ""));
-        button("Камера: скрині та зони (H)", left + 55, 241, 200, () -> client.setScreen(new CamScreen()));
+        button("Ресурси / Litematica", left, 241, 150, () -> client.setScreen(new ResourceScreen(this)));
+        button("Камера (H)", left + 160, 241, 150, () -> client.setScreen(new CamScreen()));
         button("Тіні та набросок", left, 206, 100, () -> client.setScreen(new MacroScreen(this)));
         button("Розклад", left + 210, 206, 100, () -> client.setScreen(new ScheduleScreen(this)));
     }
