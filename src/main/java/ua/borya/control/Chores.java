@@ -468,13 +468,62 @@ final class Chores {
     }
 
     /** Спершу скриня, де точно є потрібне; потім ще не переглянута. Решту пропускаємо. */
-    private BlockPos chest(MinecraftClient client, Predicate<List<ItemStack>> useful) {
+    private BlockPos chest(MinecraftClient client, Predicate<List<ItemStack>> useful, String kind) {
+        // позначені скрині мають перевагу: якщо вони є, шукаємо тільки в них
+        List<BlockPos> marked = marked(client, kind);
+        if (!marked.isEmpty()) {
+            for (BlockPos pos : marked) {
+                if (!isStorage(client, pos)) continue;
+                Seen seen = seen(client, pos);
+                if (seen != null && useful.test(seen.items())) return pos;
+            }
+            for (BlockPos pos : marked) {
+                if (isStorage(client, pos) && seen(client, pos) == null) return pos;
+            }
+            return null;
+        }
         BlockPos known = find(client, pos -> {
-            if (!isStorage(client, pos)) return false;
+            if (!isStorage(client, pos) || label(pos) != null) return false;
             Seen seen = seen(client, pos);
             return seen != null && useful.test(seen.items());
         });
-        return known != null ? known : find(client, pos -> isStorage(client, pos) && seen(client, pos) == null);
+        return known != null ? known
+                : find(client, pos -> isStorage(client, pos) && label(pos) == null && seen(client, pos) == null);
+    }
+
+    private String label(BlockPos pos) {
+        String at = pos.getX() + " " + pos.getY() + " " + pos.getZ() + " ";
+        for (String chest : config.chests) {
+            if (chest.startsWith(at)) return chest.substring(at.length());
+        }
+        return null;
+    }
+
+    /** Позначені скрині цього виду, найближчі спершу. */
+    private List<BlockPos> marked(MinecraftClient client, String kind) {
+        List<BlockPos> result = new ArrayList<>();
+        for (String chest : config.chests) {
+            String[] p = chest.split(" ");
+            if (!p[3].equals(kind)) continue;
+            BlockPos pos = new BlockPos(Integer.parseInt(p[0]), Integer.parseInt(p[1]), Integer.parseInt(p[2]));
+            if (pos.getSquaredDistance(client.player.getBlockPos()) < 96 * 96) result.add(pos);
+        }
+        result.sort(java.util.Comparator.comparingDouble(pos -> pos.getSquaredDistance(client.player.getBlockPos())));
+        return result;
+    }
+
+    private static boolean crop(ItemStack stack) {
+        return stack.isOf(Items.WHEAT) || stack.isOf(Items.WHEAT_SEEDS) || stack.isOf(Items.CARROT)
+                || stack.isOf(Items.POTATO) || stack.isOf(Items.BEETROOT) || stack.isOf(Items.BEETROOT_SEEDS)
+                || stack.isOf(Items.SUGAR_CANE) || stack.isOf(Items.PUMPKIN) || stack.isOf(Items.MELON_SLICE)
+                || stack.isOf(Items.NETHER_WART) || stack.isOf(Items.BAMBOO) || stack.isOf(Items.CACTUS);
+    }
+
+    private static boolean hasCrops(ClientPlayerEntity self) {
+        for (int i = 0; i < 36; i++) {
+            if (crop(self.getInventory().getStack(i))) return true;
+        }
+        return false;
     }
 
     private void remember(MinecraftClient client, ScreenHandler handler) {
@@ -570,7 +619,8 @@ final class Chores {
         }
         if (!rest.isEmpty() && block == null) {
             block = chest(client, items -> items.stream()
-                    .anyMatch(stack -> !stack.isEmpty() && rest.stream().anyMatch(need -> need.test().test(stack))));
+                    .anyMatch(stack -> !stack.isEmpty() && rest.stream().anyMatch(need -> need.test().test(stack))),
+                    back == Kind.BREW ? "potions" : "storage");
             timer = 0;
             attempts = 0;
         }
@@ -603,6 +653,10 @@ final class Chores {
         return false;
     }
 
+    private boolean farmExists() {
+        return config.chests.stream().anyMatch(chest -> chest.endsWith(" farm"));
+    }
+
     private void store(MinecraftClient client) {
         ClientPlayerEntity self = client.player;
         ScreenHandler handler = self.currentScreenHandler;
@@ -612,7 +666,9 @@ final class Chores {
             while (size + step < handler.slots.size()) {
                 int slot = size + step++;
                 ItemStack stack = handler.getSlot(slot).getStack();
-                if (!stack.isEmpty() && !keep(stack)) {
+                // у фермерську скриню йде лише врожай (зокрема їстівний)
+                boolean farm = block != null && "farm".equals(label(block));
+                if (!stack.isEmpty() && (farm ? crop(stack) : !keep(stack) || crop(stack) && farmExists())) {
                     client.interactionManager.clickSlot(handler.syncId, slot, 0, SlotActionType.QUICK_MOVE, self);
                     wait = 4;
                     return;
@@ -622,12 +678,14 @@ final class Chores {
             leave(client);
             return;
         }
-        if (!hasLoot(self)) {
+        if (!hasLoot(self) && !(hasCrops(self) && !marked(client, "farm").isEmpty())) {
             finish(client, "Склав лут у скрині");
             return;
         }
         if (block == null) {
-            block = chest(client, items -> items.stream().anyMatch(ItemStack::isEmpty));
+            Predicate<List<ItemStack>> space = items -> items.stream().anyMatch(ItemStack::isEmpty);
+            if (hasCrops(self) && !marked(client, "farm").isEmpty()) block = chest(client, space, "farm");
+            if (block == null) block = chest(client, space, "storage");
             timer = 0;
             attempts = 0;
             if (block == null) {

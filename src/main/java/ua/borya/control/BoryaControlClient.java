@@ -240,6 +240,8 @@ public final class BoryaControlClient implements ClientModInitializer {
 
         KeyBinding recordKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.borya_control.record", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_K, CATEGORY));
+        KeyBinding camKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.borya_control.camera", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_H, CATEGORY));
         KeyBinding cornerKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.borya_control.corner", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_J, CATEGORY));
         Recorder.register();
@@ -251,6 +253,11 @@ public final class BoryaControlClient implements ClientModInitializer {
             Recorder.tick(client);
             Hud.outline(client);
             while (markKey.wasPressed()) mark();
+            while (camKey.wasPressed()) {
+                if (client.currentScreen == null && config.mode == Config.Mode.CONTROLLER) {
+                    client.setScreen(new CamScreen());
+                }
+            }
             while (open.wasPressed()) {
                 if (client.currentScreen == null) client.setScreen(new BoryaControlScreen());
             }
@@ -362,6 +369,9 @@ public final class BoryaControlClient implements ClientModInitializer {
         message.addProperty("autoSell", config.autoSell);
         message.addProperty("clanTag", config.clanTag);
         message.addProperty("clanChat", config.clanChat);
+        message.add("chests", GSON.toJsonTree(config.chests));
+        message.add("digZones", GSON.toJsonTree(config.digZones));
+        message.addProperty("digOnly", config.digOnly);
         message.addProperty("regionCheck", config.regionCheck);
         message.addProperty("weapon", config.weapon);
         message.add("noBreak", GSON.toJsonTree(config.noBreak));

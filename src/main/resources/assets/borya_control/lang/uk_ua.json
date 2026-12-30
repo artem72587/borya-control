@@ -5,5 +5,6 @@
   "key.borya_control.mark": "Позначити ціль",
   "key.borya_control.record": "Запис тіні-задачі",
   "key.borya_control.corner": "Кут наброска",
-  "key.borya_control.mine": "Цикл шахти (увімк./вимк.)"
+  "key.borya_control.mine": "Цикл шахти (увімк./вимк.)",
+  "key.borya_control.camera": "Камера позначок"
 }

@@ -165,6 +165,13 @@ final class BotBrain {
         config.weapon = message.get("weapon").getAsString();
         if (message.has("clanChat")) config.clanChat = message.get("clanChat").getAsString();
         if (message.has("regionCheck")) config.regionCheck = message.get("regionCheck").getAsBoolean();
+        if (message.has("chests")) {
+            config.chests.clear();
+            for (JsonElement chest : message.getAsJsonArray("chests")) config.chests.add(chest.getAsString());
+            config.digZones.clear();
+            for (JsonElement zone : message.getAsJsonArray("digZones")) config.digZones.add(zone.getAsString());
+            config.digOnly = message.get("digOnly").getAsBoolean();
+        }
         config.noBreak.clear();
         for (JsonElement claim : message.getAsJsonArray("noBreak")) config.noBreak.add(claim.getAsString());
         if (type.equals("clearClaims")) {
@@ -235,9 +242,10 @@ final class BotBrain {
         boolean digging = type.equals("mine") || type.equals("farm") || type.equals("tunnel")
                 || type.equals("build") || type.equals("area") || type.equals("raw") && changesBlocks(arg);
         if (digging && config.isProtected(client.player.getX(), client.player.getZ())) {
-            return "Тут приват, не копаю";
+            return config.digOnly ? "Тут копати не позначено (або приват)" : "Тут приват, не копаю";
         }
-        if (digging && config.regionCheck && !regionApproved) {
+        if (digging && config.regionCheck && !regionApproved
+                && !config.inDigZone(client.player.getX(), client.player.getZ())) {
             regionOrder = message.deepCopy();
             askRegion(client);
             return "Перевіряю РГ...";
@@ -486,7 +494,8 @@ final class BotBrain {
         if (client.player == null) return;
         if (regionUntil == 0) {
             if (config.regionCheck && regionAt != null && !manual && !paused && changesBlocks(resumeCommand)
-                    && client.player.getEntityPos().distanceTo(regionAt) > 12) {
+                    && client.player.getEntityPos().distanceTo(regionAt) > 12
+                    && !config.inDigZone(client.player.getX(), client.player.getZ())) {
                 BaritoneBridge.execute("pause");
                 askRegion(client);
             }

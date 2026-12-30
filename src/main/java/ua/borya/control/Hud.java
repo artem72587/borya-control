@@ -68,6 +68,17 @@ final class Hud {
         }
     }
 
+    static void box(MinecraftClient client, double x1, double y1, double z1, double x2, double y2, double z2) {
+        double[] x = {x1, x2}, y = {y1, y2}, z = {z1, z2};
+        for (int i = 0; i < 2; i++) {
+            for (int j = 0; j < 2; j++) {
+                line(client, x[0], y[i], z[j], x[1], y[i], z[j]);
+                line(client, x[i], y[0], z[j], x[i], y[1], z[j]);
+                line(client, x[i], y[j], z[0], x[i], y[j], z[1]);
+            }
+        }
+    }
+
     private static void line(MinecraftClient client, double x1, double y1, double z1, double x2, double y2, double z2) {
         double length = Math.abs(x2 - x1) + Math.abs(y2 - y1) + Math.abs(z2 - z1);
         int points = (int) Math.min(64, Math.max(1, length));

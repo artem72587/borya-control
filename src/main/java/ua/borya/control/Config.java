@@ -42,6 +42,11 @@ public final class Config {
     /** перед копанням питати сервер, чий тут регіон */
     public boolean regionCheck;
     public String regionCommand = "rg info";
+    /** позначені скрині: "x y z potions|storage|farm" */
+    public Set<String> chests = new LinkedHashSet<>();
+    /** де копати можна: "x1 z1 x2 z2" */
+    public Set<String> digZones = new LinkedHashSet<>();
+    public boolean digOnly;
     /** боти діляться їжею та спорядженням */
     public boolean share = true;
     /** список ботів на екрані */
@@ -100,6 +105,8 @@ public final class Config {
         if (config.stats == null) config.stats = new java.util.TreeMap<>();
         config.stats.values().removeIf(v -> v == null || v.length != 6);
         if (config.clanChat == null) config.clanChat = "";
+        if (config.chests == null) config.chests = new LinkedHashSet<>();
+        if (config.digZones == null) config.digZones = new LinkedHashSet<>();
         if (config.regionCommand == null || config.regionCommand.isBlank()
                 || config.regionCommand.matches("(?i)(l|log|login|reg|register)( .*)?")) config.regionCommand = "rg info";
         return config;
@@ -114,7 +121,19 @@ public final class Config {
         }
     }
 
+    static boolean inside(String zone, double x, double z) {
+        String[] p = zone.split(" ");
+        int x1 = Integer.parseInt(p[0]), z1 = Integer.parseInt(p[1]);
+        int x2 = Integer.parseInt(p[2]), z2 = Integer.parseInt(p[3]);
+        return x >= Math.min(x1, x2) && x < Math.max(x1, x2) + 1 && z >= Math.min(z1, z2) && z < Math.max(z1, z2) + 1;
+    }
+
+    public boolean inDigZone(double x, double z) {
+        return digZones.stream().anyMatch(zone -> inside(zone, x, z));
+    }
+
     public boolean isProtected(double x, double z) {
+        if (digOnly && !inDigZone(x, z)) return true;
         return java.util.stream.Stream.concat(noBreak.stream(), found.stream()).anyMatch(zone -> {
             String[] p = zone.split(" ");
             double dx = x - Double.parseDouble(p[0]);
