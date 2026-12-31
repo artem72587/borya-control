@@ -477,7 +477,8 @@ final class Chores {
         // спершу позначені скрині будь-якого виду, де точно є потрібне; тоді непереглянуті свого виду
         List<BlockPos> marked = new ArrayList<>(marked(client, kind));
         for (String other : KINDS) {
-            if (!other.equals(kind)) marked.addAll(marked(client, other));
+            // складаючи лут, у чужі за видом скрині не ходимо
+            if (!other.equals(kind) && phase != Kind.STORE) marked.addAll(marked(client, other));
         }
         for (BlockPos pos : marked) {
             if (!isStorage(client, pos)) continue;
