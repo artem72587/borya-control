@@ -61,6 +61,9 @@ final class BotBrain {
     private long rallyUntil;
     private long stillUntil;
     private long homeAt = -10_000;
+    /** кроки, що лишилися в замовленні «Зробити» */
+    private final List<Plan.Step> plan = new ArrayList<>();
+    private String made = "";
     private long helpAt = -10_000;
     private long chatAt = -10_000;
     private boolean surrounded;
@@ -137,6 +140,7 @@ final class BotBrain {
         backing(MinecraftClient.getInstance(), false);
         if (chore != null) chore.reset(MinecraftClient.getInstance());
         chore = null;
+        plan.clear();
         release(MinecraftClient.getInstance());
         BaritoneBridge.execute("stop");
     }
@@ -292,6 +296,14 @@ final class BotBrain {
                 acceptIn = 15;
                 stillUntil = tick + 30;
                 yield "Виставляю зілля на аукціон за " + arg;
+            }
+            case "make" -> {
+                String[] p = arg.split(" ");
+                if (p.length < 2) yield "Вкажіть предмет і кількість";
+                stop();
+                plan.addAll(Plan.steps(p[0].replace("minecraft:", ""), Integer.parseInt(p[1]),
+                        name -> have(client, name)));
+                yield nextStep(client) ? "Бот " + task : "Не знаю такого предмета";
             }
             case "smelt" -> {
                 String[] p = arg.split(" ");
@@ -600,6 +612,36 @@ final class BotBrain {
         var line = CHAT_LINE.matcher(net.minecraft.util.Formatting.strip(text));
         return line.find() && client.getNetworkHandler() != null
                 && client.getNetworkHandler().getPlayerListEntry(line.group(1)) != null;
+    }
+
+    private static int have(MinecraftClient client, String name) {
+        var id = net.minecraft.util.Identifier.tryParse(name);
+        if (id == null || client.player == null) return 0;
+        var item = net.minecraft.registry.Registries.ITEM.get(id);
+        int count = Chores.known(item);
+        for (int i = 0; i < 36; i++) {
+            ItemStack stack = client.player.getInventory().getStack(i);
+            if (stack.isOf(item)) count += stack.getCount();
+        }
+        return count;
+    }
+
+    private boolean nextStep(MinecraftClient client) {
+        if (plan.isEmpty()) return false;
+        Plan.Step step = plan.remove(0);
+        String what = step.furnace() ? step.input() : step.item();
+        chore = new Chores(step.furnace() ? Chores.Kind.SMELT : Chores.Kind.CRAFT, config, this::path,
+                text -> tell(client, text));
+        chore.dig = this::terrain;
+        boolean known = step.furnace() ? chore.wantSmelt(what, step.count()) : chore.wantItem(what, step.count());
+        if (!known) {
+            chore = null;
+            plan.clear();
+            return false;
+        }
+        made = step.item();
+        task = (step.furnace() ? "переплавляє " : "крафтить ") + what;
+        return true;
     }
 
     /** Зупиняє все й телепортує додому; false, якщо щойно вже пробував. */
@@ -1755,6 +1797,9 @@ final class BotBrain {
             if (chore.done()) {
                 chore = null;
                 BaritoneBridge.execute("stop");
+                // наступний крок лише тоді, коли попередній щось дав
+                if (!plan.isEmpty() && have(client, made) > 0 && nextStep(client)) return;
+                plan.clear();
                 lastPath = "";
                 // після авто-складання повертаємось копати
                 if (resumeCommand.isEmpty()) {

@@ -159,7 +159,7 @@ final class MenuScreen extends Screen {
         field("craft", left, 100, 150, "stone_bricks");
         button("Список", left + 153, 100, 40, () -> pick(false, "craft"));
         field("craft.count", left + 196, 100, 40, "64");
-        button("Скрафтити", left + 239, 100, 71, () -> order("craft", "craft", "craft.count"));
+        button("Зробити", left + 239, 100, 71, () -> order("make", "craft", "craft.count"));
 
         grid(left, 124,
                 "Добути (без кінця)", (Runnable) () -> client.setScreen(new ItemPickerScreen(this, true, id -> {

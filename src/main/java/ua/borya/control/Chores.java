@@ -474,18 +474,18 @@ final class Chores {
 
     /** Спершу скриня, де точно є потрібне; потім ще не переглянута. Решту пропускаємо. */
     private BlockPos chest(MinecraftClient client, Predicate<List<ItemStack>> useful, String kind) {
-        // позначені скрині мають перевагу: якщо вони є, шукаємо тільки в них
-        List<BlockPos> marked = marked(client, kind);
-        if (!marked.isEmpty()) {
-            for (BlockPos pos : marked) {
-                if (!isStorage(client, pos)) continue;
-                Seen seen = seen(client, pos);
-                if (seen != null && useful.test(seen.items())) return pos;
-            }
-            for (BlockPos pos : marked) {
-                if (isStorage(client, pos) && seen(client, pos) == null) return pos;
-            }
-            return null;
+        // спершу позначені скрині будь-якого виду, де точно є потрібне; тоді непереглянуті свого виду
+        List<BlockPos> marked = new ArrayList<>(marked(client, kind));
+        for (String other : KINDS) {
+            if (!other.equals(kind)) marked.addAll(marked(client, other));
+        }
+        for (BlockPos pos : marked) {
+            if (!isStorage(client, pos)) continue;
+            Seen seen = seen(client, pos);
+            if (seen != null && useful.test(seen.items())) return pos;
+        }
+        for (BlockPos pos : marked) {
+            if (isStorage(client, pos) && seen(client, pos) == null) return pos;
         }
         BlockPos known = find(client, pos -> {
             if (!isStorage(client, pos) || label(pos) != null) return false;
@@ -517,6 +517,38 @@ final class Chores {
         return result;
     }
 
+    private static final String[] KINDS = {"potions", "fuel", "blocks", "wood", "farm", "storage"};
+
+    private static boolean ingredient(ItemStack stack) {
+        return stack.isOf(Items.NETHER_WART) || stack.isOf(Items.BLAZE_POWDER) || stack.isOf(Items.BLAZE_ROD)
+                || stack.isOf(Items.GLISTERING_MELON_SLICE) || stack.isOf(Items.SUGAR) || stack.isOf(Items.MAGMA_CREAM)
+                || stack.isOf(Items.GHAST_TEAR) || stack.isOf(Items.REDSTONE) || stack.isOf(Items.GLOWSTONE_DUST)
+                || stack.isOf(Items.GUNPOWDER) || stack.isOf(Items.DRAGON_BREATH) || stack.isOf(Items.GLASS_BOTTLE)
+                || stack.isOf(Items.SPIDER_EYE) || stack.isOf(Items.FERMENTED_SPIDER_EYE)
+                || stack.isOf(Items.GOLDEN_CARROT) || stack.isOf(Items.RABBIT_FOOT) || stack.isOf(Items.PUFFERFISH)
+                || stack.isOf(Items.PHANTOM_MEMBRANE);
+    }
+
+    /** До якої скрині належить предмет. */
+    private static String category(ItemStack stack) {
+        if (stack.isOf(Items.COAL) || stack.isOf(Items.CHARCOAL) || stack.isOf(Items.COAL_BLOCK)) return "fuel";
+        if (ingredient(stack)) return "potions";
+        if (stack.isIn(ItemTags.LOGS) || stack.isIn(ItemTags.PLANKS) || stack.isOf(Items.STICK)) return "wood";
+        if (crop(stack)) return "farm";
+        if (stack.getItem() instanceof net.minecraft.item.BlockItem) return "blocks";
+        return "storage";
+    }
+
+    /** Чи лишилася ще не відвідана скриня цього виду. */
+    private boolean open(MinecraftClient client, String kind, BlockPos except) {
+        return marked(client, kind).stream().anyMatch(pos -> !pos.equals(except) && isStorage(client, pos));
+    }
+
+    private boolean loot(ItemStack stack) {
+        return !stack.isEmpty() && (!keep(stack) || crop(stack) && farmExists()
+                || ingredient(stack) && config.chests.stream().anyMatch(chest -> chest.endsWith(" potions")));
+    }
+
     private static boolean crop(ItemStack stack) {
         return stack.isOf(Items.WHEAT) || stack.isOf(Items.WHEAT_SEEDS) || stack.isOf(Items.CARROT)
                 || stack.isOf(Items.POTATO) || stack.isOf(Items.BEETROOT) || stack.isOf(Items.BEETROOT_SEEDS)
@@ -524,12 +556,6 @@ final class Chores {
                 || stack.isOf(Items.NETHER_WART) || stack.isOf(Items.BAMBOO) || stack.isOf(Items.CACTUS);
     }
 
-    private static boolean hasCrops(ClientPlayerEntity self) {
-        for (int i = 0; i < 36; i++) {
-            if (crop(self.getInventory().getStack(i))) return true;
-        }
-        return false;
-    }
 
     private void remember(MinecraftClient client, ScreenHandler handler) {
         if (block == null) return;
@@ -999,13 +1025,6 @@ final class Chores {
                 || stack.isOf(Items.POTION) || stack.isOf(Items.SPLASH_POTION) || stack.isOf(Items.LINGERING_POTION);
     }
 
-    private static boolean hasLoot(ClientPlayerEntity self) {
-        for (int i = 0; i < 36; i++) {
-            ItemStack stack = self.getInventory().getStack(i);
-            if (!stack.isEmpty() && !keep(stack)) return true;
-        }
-        return false;
-    }
 
     private boolean farmExists() {
         return config.chests.stream().anyMatch(chest -> chest.endsWith(" farm"));
@@ -1020,9 +1039,12 @@ final class Chores {
             while (size + step < handler.slots.size()) {
                 int slot = size + step++;
                 ItemStack stack = handler.getSlot(slot).getStack();
-                // у фермерську скриню йде лише врожай (зокрема їстівний)
-                boolean farm = block != null && "farm".equals(label(block));
-                if (!stack.isEmpty() && (farm ? crop(stack) : !keep(stack) || crop(stack) && farmExists())) {
+                // кожна позначена скриня приймає своє; решта - на склад
+                String here = block == null ? null : label(block);
+                String wanted = stack.isEmpty() ? "" : category(stack);
+                boolean fits = wanted.equals(here)
+                        || (here == null || here.equals("storage")) && !open(client, wanted, block);
+                if (loot(stack) && fits) {
                     client.interactionManager.clickSlot(handler.syncId, slot, 0, SlotActionType.QUICK_MOVE, self);
                     wait = 4;
                     return;
@@ -1032,7 +1054,11 @@ final class Chores {
             leave(client);
             return;
         }
-        if (!hasLoot(self) && !(hasCrops(self) && !marked(client, "farm").isEmpty())) {
+        ItemStack first = null;
+        for (int i = 0; i < 36 && first == null; i++) {
+            if (loot(self.getInventory().getStack(i))) first = self.getInventory().getStack(i);
+        }
+        if (first == null) {
             if (kind == Kind.JOB) {
                 phase = Kind.JOB;
                 stage = 6;
@@ -1045,8 +1071,8 @@ final class Chores {
         }
         if (block == null) {
             Predicate<List<ItemStack>> space = items -> items.stream().anyMatch(ItemStack::isEmpty);
-            if (hasCrops(self) && !marked(client, "farm").isEmpty()) block = chest(client, space, "farm");
-            if (block == null) block = chest(client, space, "storage");
+            String wanted = category(first);
+            block = chest(client, space, open(client, wanted, null) ? wanted : "storage");
             timer = 0;
             attempts = 0;
             if (block == null) {

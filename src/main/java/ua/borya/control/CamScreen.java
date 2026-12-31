@@ -21,9 +21,9 @@ import org.lwjgl.glfw.GLFW;
 
 /** Вільна камера: позначити скрині та ділянки, де можна копати. */
 final class CamScreen extends Screen {
-    private static final String[] MODES = {"potions", "storage", "farm", "dig", "erase"};
-    private static final String[] LABELS = {"Скриня: зілля", "Скриня: склад", "Скриня: ферма",
-            "Можна копати (2 кути)", "Прибрати позначку"};
+    private static final String[] MODES = {"potions", "fuel", "blocks", "wood", "farm", "storage", "dig", "erase"};
+    private static final String[] LABELS = {"Скриня: для зілля", "Скриня: вугілля", "Скриня: блоки",
+            "Скриня: дерево", "Скриня: ферма", "Скриня: інше", "Можна копати (2 кути)", "Прибрати позначку"};
 
     private static int mode;
     private Entity camera;
