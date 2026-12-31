@@ -1,7 +1,9 @@
 package ua.borya.control;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.ToIntFunction;
 
 /** З чого і як робиться будівельний матеріал. */
@@ -9,7 +11,8 @@ final class Plan {
     /** @param furnace плавити чи крафтити; @param perItem скільки сировини на одну штуку */
     private record Rule(boolean furnace, String input, double perItem) {}
 
-    record Step(boolean furnace, String item, String input, int count) {}
+    /** @param kind mine, smelt або craft; для mine item - це блок, а input - те, що з нього випадає */
+    record Step(String kind, String item, String input, int count) {}
 
     private Plan() {
     }
@@ -53,6 +56,17 @@ final class Plan {
         return null;
     }
 
+    /** Який блок копати, щоб отримати сировину, або null. */
+    private static String source(String item) {
+        return switch (item) {
+            case "cobblestone" -> "stone";
+            case "cobbled_deepslate" -> "deepslate";
+            case "clay_ball" -> "clay";
+            case "andesite", "diorite", "granite", "sand", "gravel", "dirt", "obsidian", "netherrack" -> item;
+            default -> item.endsWith("_log") ? item : null;
+        };
+    }
+
     /**
      * Кроки від того, що вже є, до потрібного предмета.
      * @param have скільки предмета бот має в інвентарі та бачив на складі
@@ -61,13 +75,50 @@ final class Plan {
         List<Step> result = new ArrayList<>();
         Rule rule = rule(item);
         if (rule == null) {
-            result.add(new Step(false, item, "", count));
+            result.add(new Step("craft", item, "", count));
             return result;
         }
         int need = (int) Math.ceil(count * rule.perItem());
         int missing = need - have.applyAsInt(rule.input());
         if (missing > 0 && rule(rule.input()) != null) result.addAll(steps(rule.input(), missing, have));
-        result.add(new Step(rule.furnace(), item, rule.input(), rule.furnace() ? need : count));
+        result.add(new Step(rule.furnace() ? "smelt" : "craft", item, rule.input(), rule.furnace() ? need : count));
         return result;
+    }
+
+    /**
+     * Увесь список матеріалів: спершу все добути, потім переплавити й скрафтити.
+     * @param unknown сюди потрапляє те, чого бот сам не добуде, з кількістю
+     */
+    static List<Step> all(Map<String, Integer> wanted, ToIntFunction<String> have, Map<String, Integer> unknown) {
+        Map<String, Integer> need = new LinkedHashMap<>();
+        Map<String, Integer> depth = new LinkedHashMap<>();
+        wanted.forEach((item, count) -> demand(item, count, need, depth));
+        List<Step> result = new ArrayList<>();
+        List<String> made = new ArrayList<>();
+        need.forEach((item, count) -> {
+            int missing = count - have.applyAsInt(item);
+            if (missing <= 0) return;
+            if (rule(item) != null) made.add(item);
+            else if (source(item) != null) result.add(new Step("mine", source(item), item, missing));
+            else unknown.put(item, missing);
+        });
+        // чим ближче до сировини, тим раніше
+        made.sort((a, b) -> depth.get(b) - depth.get(a));
+        for (String item : made) {
+            Rule rule = rule(item);
+            int missing = need.get(item) - have.applyAsInt(item);
+            result.add(new Step(rule.furnace() ? "smelt" : "craft", item, rule.input(),
+                    rule.furnace() ? (int) Math.ceil(missing * rule.perItem()) : missing));
+        }
+        return result;
+    }
+
+    private static void demand(String item, int count, Map<String, Integer> need, Map<String, Integer> depth) {
+        need.merge(item, count, Integer::sum);
+        depth.putIfAbsent(item, 0);
+        Rule rule = rule(item);
+        if (rule == null) return;
+        demand(rule.input(), (int) Math.ceil(count * rule.perItem()), need, depth);
+        depth.merge(rule.input(), depth.get(item) + 1, Math::max);
     }
 }

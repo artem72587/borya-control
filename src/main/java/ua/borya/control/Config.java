@@ -50,6 +50,11 @@ public final class Config {
     /** бот сам тікає додому: мало HP, повний інвентар, після смерті */
     public boolean autoHome;
     public String homeCommand = "home";
+    /** фарм тикв: куди тепатися і чим продавати */
+    public String farmWarp = "warp farm";
+    public String farmSell = "sell farm";
+    /** остання «Будувати тут»: файл і координати, щоб полагодити */
+    public String baseBuild = "";
     /** боти діляться їжею та спорядженням */
     public boolean share = true;
     /** список ботів на екрані */
@@ -108,6 +113,9 @@ public final class Config {
         if (config.stats == null) config.stats = new java.util.TreeMap<>();
         config.stats.values().removeIf(v -> v == null || v.length != 6);
         if (config.clanChat == null) config.clanChat = "";
+        if (config.farmWarp == null) config.farmWarp = "warp farm";
+        if (config.farmSell == null || config.farmSell.isBlank()) config.farmSell = "sell farm";
+        if (config.baseBuild == null) config.baseBuild = "";
         if (config.homeCommand == null || config.homeCommand.isBlank()
                 || config.homeCommand.matches("(?i)(l|log|login|reg|register)( .*)?")) config.homeCommand = "home";
         if (config.chests == null) config.chests = new LinkedHashSet<>();

@@ -12,10 +12,8 @@ import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -27,6 +25,7 @@ final class ResourceScreen extends Screen {
     private static String count = "64";
     private static final Map<String, Integer> list = new LinkedHashMap<>();
     private static int page;
+    private static String schematic = "";
     private static final Map<String, Integer> found = new LinkedHashMap<>();
 
     static void have(String reply) {
@@ -60,8 +59,8 @@ final class ResourceScreen extends Screen {
             BoryaControlClient.send("bring", id + " " + count.strip());
         });
 
-        button("Взяти список Litematica", left, 40, 154, () -> {
-            load();
+        button(schematic.isEmpty() ? "Вибрати схему ▶" : schematic + " ▶", left, 40, 154, () -> {
+            next();
             page = 0;
             clearAndInit();
         });
@@ -87,45 +86,66 @@ final class ResourceScreen extends Screen {
         button("<", left, 178, 30, () -> page = Math.max(0, page - 1));
         button(">", left + 34, 178, 30, () -> page = Math.min(Math.max(0, (list.size() - 1) / ROWS), page + 1));
         button("Назад", left + 156, 178, 154, this::close);
+        button("Зібрати й зробити все", left, 196, 154, () -> {
+            if (list.isEmpty()) {
+                BoryaControlClient.lastMessage = "Спершу виберіть схему";
+                return;
+            }
+            StringBuilder order = new StringBuilder();
+            list.forEach((id, n) -> order.append(order.isEmpty() ? "" : ";").append(id).append(' ').append(n));
+            BoryaControlClient.send("supply", MenuScreen.typed("job.travel", "warp mine").replaceFirst("^/", "")
+                    + "|" + MenuScreen.typed("job.home", "home").replaceFirst("^/", "") + "|" + order);
+        });
+        button("Будувати тут", left + 156, 196, 76, () -> {
+            if (client.player == null || schematic.isEmpty() || schematic.contains(" ")) {
+                BoryaControlClient.lastMessage = "Виберіть схему з назвою без пробілів";
+                return;
+            }
+            var pos = client.player.getBlockPos();
+            Config config = BoryaControlClient.config;
+            config.baseBuild = schematic + " " + pos.getX() + " " + pos.getY() + " " + pos.getZ();
+            BoryaControlClient.save();
+            BoryaControlClient.send("build", config.baseBuild);
+        });
+        button("Полагодити", left + 234, 196, 76, () -> {
+            String base = BoryaControlClient.config.baseBuild;
+            if (base.isEmpty()) {
+                BoryaControlClient.lastMessage = "Спершу один раз натисніть «Будувати тут»";
+                return;
+            }
+            // той самий файл у тому самому місці: Baritone ставить лише те, чого бракує
+            BoryaControlClient.send("build", base);
+        });
     }
 
-    /** Читає найновіший файл, який Litematica створює кнопкою «Write to file» у списку матеріалів. */
-    private void load() {
-        list.clear();
-        Path dir = FabricLoader.getInstance().getConfigDir().resolve("litematica");
-        Path newest = null;
+    /** Наступний файл .litematic з теки schematics; матеріали рахуються одразу. */
+    private void next() {
+        Path dir = FabricLoader.getInstance().getGameDir().resolve("schematics");
+        java.util.List<Path> files = java.util.List.of();
         if (Files.isDirectory(dir)) {
-            try (Stream<Path> files = Files.walk(dir, 3)) {
-                newest = files.filter(f -> f.getFileName().toString().toLowerCase().startsWith("material")
-                                && f.getFileName().toString().matches("(?i).*\\.(txt|csv)"))
-                        .max(Comparator.comparingLong(f -> f.toFile().lastModified())).orElse(null);
+            try (Stream<Path> found = Files.list(dir)) {
+                files = found.filter(f -> f.toString().toLowerCase().endsWith(".litematic")).sorted().toList();
             } catch (IOException ignored) {
-                // теку не прочитати: нижче скажемо, що списку немає
+                // теку не прочитати: нижче скажемо, що схем немає
             }
         }
-        if (newest == null) {
-            BoryaControlClient.lastMessage = "Немає файлу: у Litematica відкрийте Material List і Write to file";
+        if (files.isEmpty()) {
+            BoryaControlClient.lastMessage = "У теці schematics немає файлів .litematic";
             return;
         }
-        Map<String, String> names = new LinkedHashMap<>();
-        for (Item type : Registries.ITEM) {
-            names.put(new ItemStack(type).getName().getString().toLowerCase(), Registries.ITEM.getId(type).toString());
+        int index = 0;
+        for (int i = 0; i < files.size(); i++) {
+            if (files.get(i).getFileName().toString().equals(schematic)) index = (i + 1) % files.size();
         }
+        schematic = files.get(index).getFileName().toString();
+        list.clear();
+        found.clear();
         try {
-            for (String line : Files.readAllLines(newest, StandardCharsets.UTF_8)) {
-                boolean table = line.startsWith("|");
-                String[] cells = table ? line.substring(1).split("\\|") : line.split(",");
-                if (cells.length < 3) continue;
-                String id = names.get(cells[0].replace("\"", "").strip().toLowerCase());
-                String missing = cells[2].replace("\"", "").strip();
-                if (id != null && missing.matches("[1-9]\\d{0,5}")) list.put(id, Integer.parseInt(missing));
-            }
-        } catch (IOException e) {
-            BoryaControlClient.lastMessage = "Не вдалося прочитати " + newest.getFileName();
-            return;
+            list.putAll(Schematic.materials(files.get(index)));
+            BoryaControlClient.lastMessage = "Матеріалів: " + list.size();
+        } catch (IOException | RuntimeException e) {
+            BoryaControlClient.lastMessage = "Не вдалося прочитати " + schematic;
         }
-        BoryaControlClient.lastMessage = list.isEmpty() ? "У " + newest.getFileName() + " нічого не розпізнано"
-                : "Матеріалів: " + list.size() + " (" + newest.getFileName() + ")";
     }
 
     private TextFieldWidget field(int x, int y, int w, String text, String hint) {
@@ -157,7 +177,7 @@ final class ResourceScreen extends Screen {
             int color = has == null ? 0xFFFFFFFF : has >= entry.getValue() ? 0xFF55FF55 : 0xFFFF5555;
             context.drawTextWithShadow(textRenderer, text, left + 20, y + 4, color);
         }
-        context.drawCenteredTextWithShadow(textRenderer, BoryaControlClient.lastMessage, width / 2, 200, 0xFFFFFF55);
+        context.drawCenteredTextWithShadow(textRenderer, BoryaControlClient.lastMessage, width / 2, 218, 0xFFFFFF55);
     }
 
     @Override

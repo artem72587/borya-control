@@ -862,11 +862,15 @@ final class Chores {
     private boolean mining;
     private Vec3d from;
     private Vec3d mineSpot;
+    private boolean selling;
+    private int base;
+    private int lastHave;
+    private int stale;
 
     /** @param order "блок|за раз|всього|команда телепорту|команда додому" */
     boolean wantJob(String order) {
         String[] p = order.split("\\|", -1);
-        Identifier id = p.length == 5 ? Identifier.tryParse(p[0]) : null;
+        Identifier id = p.length == 5 || p.length == 6 ? Identifier.tryParse(p[0]) : null;
         if (id == null || !Registries.BLOCK.containsId(id)
                 || p[3].matches("(?i)(l|log|login|reg|register)( .*)?")
                 || p[4].matches("(?i)(l|log|login|reg|register)( .*)?")) return false;
@@ -875,6 +879,7 @@ final class Chores {
         String dropped = switch (name) {
             case "stone" -> "cobblestone";
             case "deepslate" -> "cobbled_deepslate";
+            case "clay" -> "clay_ball";
             case "iron_ore" -> "raw_iron";
             case "gold_ore" -> "raw_gold";
             case "copper_ore" -> "raw_copper";
@@ -890,6 +895,8 @@ final class Chores {
         total = Integer.parseInt(p[2]);
         travel = p[3].strip();
         home = p[4].strip();
+        // шостий елемент "sell": замість дому - команда продажу
+        selling = p.length == 6;
         return true;
     }
 
@@ -929,6 +936,8 @@ final class Chores {
                 }
                 mineSpot = self.getEntityPos();
                 timer = 0;
+                stale = 0;
+                base = selling ? holding(self) : 0;
                 stage = 2;
             }
             case 2 -> {
@@ -947,7 +956,15 @@ final class Chores {
                     finish(client, "Немає кирки");
                     return;
                 }
-                int have = holding(self);
+                int have = holding(self) - base;
+                if (have != lastHave) {
+                    lastHave = have;
+                    stale = 0;
+                } else if (++stale > 180) {
+                    halt();
+                    finish(client, "Три хвилини нічого не добув: тут немає " + Registries.BLOCK.getId(ore).getPath());
+                    return;
+                }
                 if (have >= Math.min(quota, total - delivered) || self.getInventory().getEmptySlot() < 0 && have > 0) {
                     halt();
                     carried = have;
@@ -973,6 +990,17 @@ final class Chores {
                 wait = 20;
             }
             case 3 -> {
+                if (selling) {
+                    self.networkHandler.sendChatCommand(home);
+                    wait = 60;
+                    delivered += carried;
+                    base = holding(self);
+                    mineSpot = self.getEntityPos();
+                    stale = 0;
+                    report.accept("Добув і продав: " + delivered);
+                    stage = delivered >= total ? 7 : 2;
+                    return;
+                }
                 from = self.getEntityPos();
                 if (!home.isEmpty()) {
                     self.networkHandler.sendChatCommand(home);
@@ -992,6 +1020,7 @@ final class Chores {
                 searched.clear();
                 phase = Kind.STORE;
             }
+            case 7 -> finish(client, "Фарм завершено: " + delivered);
             default -> {
                 delivered += carried;
                 report.accept("Приніс " + delivered + " з " + total);

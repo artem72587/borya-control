@@ -84,7 +84,9 @@ final class MenuScreen extends Screen {
                 "Боти: /spawn", (Runnable) () -> BoryaControlClient.send("command", "spawn"),
                 "Взяти контроль", (Runnable) BoryaControlClient::takeControl,
                 "Здобич", (Runnable) () -> client.setScreen(new StatsScreen(this)),
-                "Гравці та клани", (Runnable) () -> client.setScreen(new PlayersScreen(this)));
+                "Гравці та клани", (Runnable) () -> client.setScreen(new PlayersScreen(this)),
+                "Фарм грошей", (Runnable) () -> BoryaControlClient.send("job",
+                        "pumpkin|256|999999|" + config.farmWarp + "|" + config.farmSell + "|sell"));
         TextFieldWidget command = field("command", left, 178, 228, "");
         command.setPlaceholder(Text.literal("/команда сервера для ботів"));
         button("Виконати", left + 232, 178, 78, () -> send("command", "command"));
@@ -193,7 +195,7 @@ final class MenuScreen extends Screen {
             BoryaControlClient.send("build", file + " " + pos.getX() + " " + pos.getY() + " " + pos.getZ());
         });
         grid(left, 64,
-                "Що є / чого немає", (Runnable) () -> client.setScreen(new ResourceScreen(this)),
+                "Схема: матеріали", (Runnable) () -> client.setScreen(new ResourceScreen(this)),
                 "Забудувати / скопати", (Runnable) () -> client.setScreen(new AreaScreen(this)),
                 "Тіні та набросок", (Runnable) () -> client.setScreen(new MacroScreen(this)),
                 "Камера: зони (H)", (Runnable) () -> client.setScreen(new CamScreen()),
@@ -291,6 +293,11 @@ final class MenuScreen extends Screen {
 
     private void pick(boolean blocks, String key) {
         client.setScreen(new ItemPickerScreen(this, blocks, id -> typed.put(key, id.replace("minecraft:", ""))));
+    }
+
+    static String typed(String key, String fallback) {
+        String text = value(key);
+        return text.isEmpty() ? fallback : text;
     }
 
     private static String value(String key) {

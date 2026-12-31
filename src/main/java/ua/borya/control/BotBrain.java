@@ -64,6 +64,8 @@ final class BotBrain {
     /** кроки, що лишилися в замовленні «Зробити» */
     private final List<Plan.Step> plan = new ArrayList<>();
     private String made = "";
+    private String planTravel = "warp mine";
+    private String planHome = "home";
     private long helpAt = -10_000;
     private long chatAt = -10_000;
     private boolean surrounded;
@@ -304,6 +306,27 @@ final class BotBrain {
                 plan.addAll(Plan.steps(p[0].replace("minecraft:", ""), Integer.parseInt(p[1]),
                         name -> have(client, name)));
                 yield nextStep(client) ? "Бот " + task : "Не знаю такого предмета";
+            }
+            case "supply" -> {
+                String[] p = arg.split("\\|", 3);
+                if (p.length < 3) yield "Порожнє замовлення";
+                stop();
+                planTravel = p[0];
+                planHome = p[1];
+                java.util.Map<String, Integer> wanted = new java.util.LinkedHashMap<>();
+                for (String entry : p[2].split(";")) {
+                    String[] q = entry.split(" ");
+                    if (q.length == 2 && q[1].matches("\\d{1,6}")) {
+                        wanted.merge(q[0].replace("minecraft:", ""), Integer.parseInt(q[1]), Integer::sum);
+                    }
+                }
+                java.util.Map<String, Integer> unknown = new java.util.LinkedHashMap<>();
+                plan.addAll(Plan.all(wanted, name -> have(client, name), unknown));
+                String rest = unknown.isEmpty() ? "" : " Сам не добуду: " + unknown.entrySet().stream()
+                        .limit(6).map(e -> e.getKey() + " x" + e.getValue())
+                        .collect(java.util.stream.Collectors.joining(", "));
+                int count = plan.size();
+                yield (nextStep(client) ? "Кроків: " + count + "." : "Робити нічого.") + rest;
             }
             case "smelt" -> {
                 String[] p = arg.split(" ");
@@ -549,8 +572,49 @@ final class BotBrain {
             client.player.networkHandler.sendChatCommand(acceptCommand);
         }
         if (!riding(client)) think(client);
+        dodge(client);
         if (!drove && driving) halt(client);
         floatUp(client);
+    }
+
+    /** Відходить з-під сталактита, що падає, а без діла - і з-під того, що висить. */
+    private void dodge(MinecraftClient client) {
+        ClientPlayerEntity self = client.player;
+        if (manual || self == null || client.world == null || self.hasVehicle() || !self.isAlive()) return;
+        boolean danger = false;
+        for (Entity entity : client.world.getEntities()) {
+            if (entity instanceof net.minecraft.entity.FallingBlockEntity falling
+                    && falling.getBlockState().isOf(Blocks.POINTED_DRIPSTONE) && entity.getY() > self.getY()
+                    && Math.abs(entity.getX() - self.getX()) < 1.2 && Math.abs(entity.getZ() - self.getZ()) < 1.2) {
+                danger = true;
+                break;
+            }
+        }
+        boolean calm = chore == null && resumeCommand.isEmpty() && !drove;
+        if (!danger && !(calm && hanging(client, self.getBlockPos()))) return;
+        for (var side : net.minecraft.util.math.Direction.Type.HORIZONTAL) {
+            double x = side.getOffsetX(), z = side.getOffsetZ();
+            var next = self.getBlockPos().offset(side);
+            if (!client.world.getBlockState(next).getCollisionShape(client.world, next).isEmpty()
+                    || !floorAt(client, self, x, z, 1) || lavaAt(client, self, x, z, 1)
+                    || hanging(client, next)) continue;
+            self.setYaw((float) Math.toDegrees(Math.atan2(-x, z)));
+            run(client, false);
+            return;
+        }
+    }
+
+    /** Чи висить сталактит над цією клітинкою. */
+    private static boolean hanging(MinecraftClient client, net.minecraft.util.math.BlockPos pos) {
+        for (int up = 2; up <= 12; up++) {
+            var state = client.world.getBlockState(pos.up(up));
+            if (state.isOf(Blocks.POINTED_DRIPSTONE)) {
+                return state.get(net.minecraft.state.property.Properties.VERTICAL_DIRECTION)
+                        == net.minecraft.util.math.Direction.DOWN;
+            }
+            if (!state.isAir()) return false;
+        }
+        return false;
     }
 
     /** Під водою без діла тримаємо стрибок, щоб виплисти. */
@@ -629,18 +693,30 @@ final class BotBrain {
     private boolean nextStep(MinecraftClient client) {
         if (plan.isEmpty()) return false;
         Plan.Step step = plan.remove(0);
-        String what = step.furnace() ? step.input() : step.item();
-        chore = new Chores(step.furnace() ? Chores.Kind.SMELT : Chores.Kind.CRAFT, config, this::path,
-                text -> tell(client, text));
+        Chores.Kind kind = switch (step.kind()) {
+            case "mine" -> Chores.Kind.JOB;
+            case "smelt" -> Chores.Kind.SMELT;
+            default -> Chores.Kind.CRAFT;
+        };
+        chore = new Chores(kind, config, this::path, text -> tell(client, text));
         chore.dig = this::terrain;
-        boolean known = step.furnace() ? chore.wantSmelt(what, step.count()) : chore.wantItem(what, step.count());
+        boolean known = switch (step.kind()) {
+            case "mine" -> chore.wantJob(String.join("|", step.item(), "128", String.valueOf(step.count()),
+                    planTravel, planHome));
+            case "smelt" -> chore.wantSmelt(step.input(), step.count());
+            default -> chore.wantItem(step.item(), step.count());
+        };
         if (!known) {
             chore = null;
             plan.clear();
             return false;
         }
-        made = step.item();
-        task = (step.furnace() ? "переплавляє " : "крафтить ") + what;
+        made = step.kind().equals("mine") ? step.input() : step.item();
+        task = switch (step.kind()) {
+            case "mine" -> "добуває " + step.input();
+            case "smelt" -> "переплавляє " + step.input();
+            default -> "крафтить " + step.item();
+        };
         return true;
     }
 
