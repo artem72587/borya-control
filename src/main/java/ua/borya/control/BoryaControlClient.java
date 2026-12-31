@@ -260,7 +260,7 @@ public final class BoryaControlClient implements ClientModInitializer {
                 }
             }
             while (open.wasPressed()) {
-                if (client.currentScreen == null) client.setScreen(new BoryaControlScreen());
+                if (client.currentScreen == null) client.setScreen(new MenuScreen());
             }
             if (config.mode == Config.Mode.CONTROLLER) controllerTick(client);
             if (config.mode == Config.Mode.BOT) {
@@ -399,6 +399,8 @@ public final class BoryaControlClient implements ClientModInitializer {
                     link.send(GSON.toJson(reply));
                     lastMessage = result;
                 }
+            } else if (type.equals("have")) {
+                ResourceScreen.have(message.get("list").getAsString());
             } else if (type.equals("status")) {
                 share(message.get("name").getAsString(), message);
 

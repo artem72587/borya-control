@@ -214,6 +214,25 @@ final class BotBrain {
             acceptIn = 30;
             return "";
         }
+        if (type.equals("have")) {
+            StringBuilder have = new StringBuilder();
+            for (String entry : arg.split(";")) {
+                var id = net.minecraft.util.Identifier.tryParse(entry.split(" ")[0]);
+                if (id == null || client.player == null) continue;
+                var item = net.minecraft.registry.Registries.ITEM.get(id);
+                int count = Chores.known(item);
+                for (int i = 0; i < 36; i++) {
+                    ItemStack stack = client.player.getInventory().getStack(i);
+                    if (stack.isOf(item)) count += stack.getCount();
+                }
+                have.append(have.isEmpty() ? "" : ";").append(id).append(' ').append(count);
+            }
+            JsonObject reply = new JsonObject();
+            reply.addProperty("type", "have");
+            reply.addProperty("list", have.toString());
+            BoryaControlClient.reply(reply);
+            return "";
+        }
         if (type.equals("ride") || type.equals("dismount")) {
             ride.mount(type.equals("ride"));
             return type.equals("ride") ? "Сідає на гаста або в човен" : "Злазить";
@@ -267,6 +286,23 @@ final class BotBrain {
                 acceptIn = 15;
                 stillUntil = tick + 30;
                 yield "Виставляю зілля на аукціон за " + arg;
+            }
+            case "smelt" -> {
+                String[] p = arg.split(" ");
+                String started = startChore(Chores.Kind.SMELT, "переплавляє " + p[0]);
+                if (p.length < 2 || !chore.wantSmelt(p[0], Integer.parseInt(p[1]))) {
+                    stop();
+                    yield "Немає такого предмета";
+                }
+                yield started;
+            }
+            case "job" -> {
+                String started = startChore(Chores.Kind.JOB, "добуває по колу");
+                if (!chore.wantJob(arg)) {
+                    stop();
+                    yield "Не зрозумів завдання";
+                }
+                yield started;
             }
             case "bring" -> {
                 String started = startChore(Chores.Kind.BRING, "несе ресурси");
@@ -432,6 +468,7 @@ final class BotBrain {
         stop();
         MinecraftClient client = MinecraftClient.getInstance();
         chore = new Chores(kind, config, this::path, text -> tell(client, text));
+        chore.dig = this::terrain;
         task = newTask;
         return "Бот " + newTask;
     }

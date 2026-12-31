@@ -27,6 +27,14 @@ final class ResourceScreen extends Screen {
     private static String count = "64";
     private static final Map<String, Integer> list = new LinkedHashMap<>();
     private static int page;
+    private static final Map<String, Integer> found = new LinkedHashMap<>();
+
+    static void have(String reply) {
+        for (String entry : reply.split(";")) {
+            String[] p = entry.split(" ");
+            if (p.length == 2 && p[1].matches("\\d+")) found.put(p[0], Integer.parseInt(p[1]));
+        }
+    }
 
     private final Screen parent;
 
@@ -65,6 +73,16 @@ final class ResourceScreen extends Screen {
             StringBuilder order = new StringBuilder();
             list.forEach((id, n) -> order.append(order.isEmpty() ? "" : ";").append(id).append(' ').append(n));
             BoryaControlClient.send("bring", order.toString());
+        });
+        button("Скільки є у бота", left + 68, 178, 86, () -> {
+            if (list.isEmpty()) {
+                BoryaControlClient.lastMessage = "Спершу візьміть список";
+                return;
+            }
+            found.clear();
+            StringBuilder ids = new StringBuilder();
+            list.keySet().forEach(id -> ids.append(ids.isEmpty() ? "" : ";").append(id));
+            BoryaControlClient.send("have", ids.toString());
         });
         button("<", left, 178, 30, () -> page = Math.max(0, page - 1));
         button(">", left + 34, 178, 30, () -> page = Math.min(Math.max(0, (list.size() - 1) / ROWS), page + 1));
@@ -133,8 +151,11 @@ final class ResourceScreen extends Screen {
             ItemStack stack = new ItemStack(Registries.ITEM.get(Identifier.of(entry.getKey())));
             int y = 62 + row++ * 16;
             context.drawItem(stack, left, y);
-            context.drawTextWithShadow(textRenderer, stack.getName().getString() + " x" + entry.getValue(),
-                    left + 20, y + 4, 0xFFFFFFFF);
+            Integer has = found.get(entry.getKey());
+            String text = stack.getName().getString() + (has == null ? " x" + entry.getValue()
+                    : ": є " + has + " з " + entry.getValue());
+            int color = has == null ? 0xFFFFFFFF : has >= entry.getValue() ? 0xFF55FF55 : 0xFFFF5555;
+            context.drawTextWithShadow(textRenderer, text, left + 20, y + 4, color);
         }
         context.drawCenteredTextWithShadow(textRenderer, BoryaControlClient.lastMessage, width / 2, 200, 0xFFFFFF55);
     }

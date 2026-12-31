@@ -13,6 +13,7 @@ import net.minecraft.registry.entry.RegistryEntry;
 import net.minecraft.registry.tag.ItemTags;
 import net.minecraft.screen.BrewingStandScreenHandler;
 import net.minecraft.block.entity.LootableContainerBlockEntity;
+import net.minecraft.block.Block;
 import net.minecraft.block.Blocks;
 import net.minecraft.block.ChestBlock;
 import net.minecraft.block.enums.ChestType;
@@ -49,7 +50,7 @@ import java.util.function.Predicate;
 
 /** Мирні заняття бота: підбір речей, риболовля, продаж, лут скринь, крафт. */
 final class Chores {
-    enum Kind { COLLECT, FISH, SELL, LOOT, CRAFT, MACRO, STORE, BREW, GATHER, SCAN, BRING }
+    enum Kind { COLLECT, FISH, SELL, LOOT, CRAFT, MACRO, STORE, BREW, GATHER, SCAN, BRING, SMELT, JOB }
 
     /** Пам'ять складу: що бот бачив у скрині та коли. */
     private record Seen(List<ItemStack> items, long at) {}
@@ -120,6 +121,7 @@ final class Chores {
         block = null;
         phase = kind;
         searched.clear();
+        mining = false;
         if (macro != null) macro.reset();
     }
 
@@ -148,6 +150,8 @@ final class Chores {
             case GATHER -> gather(client);
             case SCAN -> scan(client);
             case BRING -> bring(client);
+            case SMELT -> smelt(client);
+            case JOB -> job(client);
             case MACRO -> {
                 if (macro.tick(client)) {
                     done = true;
@@ -735,6 +739,257 @@ final class Chores {
         wait = 20;
     }
 
+    /** вмикає та вимикає ламання блоків у Baritone */
+    Consumer<Boolean> dig = allow -> {};
+
+    private Item input;
+    private int amount;
+    private int made;
+
+    boolean wantSmelt(String name, int count) {
+        Identifier id = Identifier.tryParse(name);
+        if (id == null || !Registries.ITEM.containsId(id)) return false;
+        input = Registries.ITEM.get(id);
+        amount = count;
+        return true;
+    }
+
+    private static int slotWith(ScreenHandler handler, Predicate<ItemStack> wanted) {
+        for (int i = handler.slots.size() - 36; i < handler.slots.size(); i++) {
+            if (wanted.test(handler.getSlot(i).getStack())) return i;
+        }
+        return -1;
+    }
+
+    /** Бере сировину та вугілля зі скринь і переплавляє в печі поруч. */
+    private void smelt(MinecraftClient client) {
+        ClientPlayerEntity self = client.player;
+        ScreenHandler handler = self.currentScreenHandler;
+        Predicate<ItemStack> raw = stack -> stack.isOf(input);
+        Predicate<ItemStack> fuel = stack -> stack.isOf(Items.COAL) || stack.isOf(Items.CHARCOAL);
+        if (!gathered) {
+            startGather(client, List.of(new Need(raw, amount), new Need(fuel, (amount + 7) / 8)));
+            return;
+        }
+        if (handler instanceof net.minecraft.screen.AbstractFurnaceScreenHandler furnace) {
+            timer = 0;
+            wait = 5;
+            ItemStack output = furnace.getSlot(2).getStack();
+            if (!output.isEmpty()) {
+                if (self.getInventory().getEmptySlot() < 0) {
+                    finish(client, "Інвентар повний, переплавив " + made);
+                    return;
+                }
+                made += output.getCount();
+                client.interactionManager.clickSlot(furnace.syncId, 2, 0, SlotActionType.QUICK_MOVE, self);
+                return;
+            }
+            boolean loaded = furnace.getSlot(0).hasStack();
+            if (!loaded) {
+                int slot = slotWith(furnace, raw);
+                if (slot < 0 || made >= amount) {
+                    finish(client, "Переплавив: " + made);
+                } else {
+                    client.interactionManager.clickSlot(furnace.syncId, slot, 0, SlotActionType.QUICK_MOVE, self);
+                }
+                return;
+            }
+            if (!furnace.getSlot(1).hasStack() && !furnace.isBurning()) {
+                int slot = slotWith(furnace, fuel);
+                if (slot < 0) {
+                    finish(client, "Немає вугілля, переплавив " + made);
+                } else {
+                    client.interactionManager.clickSlot(furnace.syncId, slot, 0, SlotActionType.QUICK_MOVE, self);
+                }
+                return;
+            }
+            wait = 20;
+            return;
+        }
+        if (block == null) {
+            if (Gear.count(self, input) < 0) {
+                finish(client, made > 0 ? "Переплавив: " + made : "Немає що переплавляти");
+                return;
+            }
+            block = find(client, pos -> !searched.contains(pos) && client.world.getBlockEntity(pos)
+                    instanceof net.minecraft.block.entity.AbstractFurnaceBlockEntity);
+            timer = 0;
+            attempts = 0;
+            if (block == null) {
+                finish(client, "Поруч немає печі");
+                return;
+            }
+        }
+        visit(client);
+    }
+
+    private Block ore;
+    private Item drop;
+    private int quota;
+    private int total;
+    private int delivered;
+    private int carried;
+    private String travel = "";
+    private String home = "";
+    private int stage;
+    private boolean mining;
+    private Vec3d from;
+    private Vec3d mineSpot;
+
+    /** @param order "блок|за раз|всього|команда телепорту|команда додому" */
+    boolean wantJob(String order) {
+        String[] p = order.split("\\|", -1);
+        Identifier id = p.length == 5 ? Identifier.tryParse(p[0]) : null;
+        if (id == null || !Registries.BLOCK.containsId(id)
+                || p[3].matches("(?i)(l|log|login|reg|register)( .*)?")
+                || p[4].matches("(?i)(l|log|login|reg|register)( .*)?")) return false;
+        ore = Registries.BLOCK.get(id);
+        String name = id.getPath().replace("deepslate_", "");
+        String dropped = switch (name) {
+            case "stone" -> "cobblestone";
+            case "deepslate" -> "cobbled_deepslate";
+            case "iron_ore" -> "raw_iron";
+            case "gold_ore" -> "raw_gold";
+            case "copper_ore" -> "raw_copper";
+            case "coal_ore" -> "coal";
+            case "diamond_ore" -> "diamond";
+            case "emerald_ore" -> "emerald";
+            case "redstone_ore" -> "redstone";
+            case "lapis_ore" -> "lapis_lazuli";
+            default -> id.getPath();
+        };
+        drop = Registries.ITEM.get(Identifier.ofVanilla(dropped));
+        quota = Integer.parseInt(p[1]);
+        total = Integer.parseInt(p[2]);
+        travel = p[3].strip();
+        home = p[4].strip();
+        return true;
+    }
+
+    private int holding(ClientPlayerEntity self) {
+        int count = 0;
+        for (int i = 0; i < 36; i++) {
+            ItemStack stack = self.getInventory().getStack(i);
+            if (stack.isOf(drop)) count += stack.getCount();
+        }
+        return count;
+    }
+
+    private void halt() {
+        BaritoneBridge.execute("stop");
+        dig.accept(false);
+        mining = false;
+    }
+
+    /** Телепорт, норма, додому, скласти в скрині й по новому колу. */
+    private void job(MinecraftClient client) {
+        ClientPlayerEntity self = client.player;
+        switch (stage) {
+            case 0 -> {
+                halt();
+                from = self.getEntityPos();
+                if (!travel.isEmpty()) {
+                    self.networkHandler.sendChatCommand(travel);
+                    wait = 160;
+                }
+                stage = 1;
+            }
+            case 1 -> {
+                // якщо телепорт не спрацював, бот інакше почав би копати вашу базу
+                if (!travel.isEmpty() && self.getEntityPos().distanceTo(from) < 30) {
+                    finish(client, "Телепорт /" + travel + " не спрацював, не копаю");
+                    return;
+                }
+                mineSpot = self.getEntityPos();
+                timer = 0;
+                stage = 2;
+            }
+            case 2 -> {
+                if (self.getEntityPos().distanceTo(mineSpot) > 200) {
+                    stage = 0;
+                    return;
+                }
+                if (config.isProtected(self.getX(), self.getZ())) {
+                    halt();
+                    finish(client, "Тут приват, не копаю");
+                    return;
+                }
+                if (Gear.best(self, stack -> stack.isIn(ItemTags.PICKAXES) ? 1 : 0) < 0
+                        && ore.getDefaultState().isToolRequired()) {
+                    halt();
+                    finish(client, "Немає кирки");
+                    return;
+                }
+                int have = holding(self);
+                if (have >= Math.min(quota, total - delivered) || self.getInventory().getEmptySlot() < 0 && have > 0) {
+                    halt();
+                    carried = have;
+                    stage = 3;
+                    return;
+                }
+                if (self.getInventory().getEmptySlot() < 0) {
+                    halt();
+                    finish(client, "Інвентар зайнятий іншими речами");
+                    return;
+                }
+                if (!mining || timer > 60) {
+                    dig.accept(true);
+                    BaritoneBridge.execute("allowInventory true");
+                    String error = BaritoneBridge.execute("mine " + Registries.BLOCK.getId(ore).getPath());
+                    if (!error.isEmpty()) {
+                        finish(client, error);
+                        return;
+                    }
+                    mining = true;
+                    timer = 0;
+                }
+                wait = 20;
+            }
+            case 3 -> {
+                from = self.getEntityPos();
+                if (!home.isEmpty()) {
+                    self.networkHandler.sendChatCommand(home);
+                    wait = 160;
+                }
+                stage = 4;
+            }
+            case 4 -> {
+                if (!home.isEmpty() && self.getEntityPos().distanceTo(from) < 30) {
+                    finish(client, "Телепорт /" + home + " не спрацював");
+                    return;
+                }
+                stage = 5;
+            }
+            case 5 -> {
+                block = null;
+                searched.clear();
+                phase = Kind.STORE;
+            }
+            default -> {
+                delivered += carried;
+                report.accept("Приніс " + delivered + " з " + total);
+                if (delivered >= total) {
+                    finish(client, "Норму виконано: " + delivered);
+                    return;
+                }
+                stage = 0;
+            }
+        }
+    }
+
+    /** Скільки предмета бачили в скринях (після сканування). */
+    static int known(Item type) {
+        java.util.Set<Seen> chests = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        chests.addAll(INDEX.values());
+        int count = 0;
+        for (Seen seen : chests) {
+            for (ItemStack stack : seen.items()) {
+                if (stack.isOf(type)) count += stack.getCount();
+            }
+        }
+        return count;
+    }
+
     /** Те, що бот лишає собі. */
     private static boolean keep(ItemStack stack) {
         return stack.get(DataComponentTypes.FOOD) != null || stack.isIn(ItemTags.SWORDS) || stack.isIn(ItemTags.AXES)
@@ -778,6 +1033,13 @@ final class Chores {
             return;
         }
         if (!hasLoot(self) && !(hasCrops(self) && !marked(client, "farm").isEmpty())) {
+            if (kind == Kind.JOB) {
+                phase = Kind.JOB;
+                stage = 6;
+                block = null;
+                searched.clear();
+                return;
+            }
             finish(client, "Склав лут у скрині");
             return;
         }
