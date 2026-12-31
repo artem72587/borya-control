@@ -237,8 +237,26 @@ final class MenuScreen extends Screen {
             saveSell();
             clearAndInit();
         });
+        field("home", left, 170, 100, config.homeCommand).setPlaceholder(Text.literal("home"));
+        button(config.autoHome ? "Сам тікає /home: так" : "Сам тікає /home: ні", left + 103, 170, 130, () -> {
+            saveHome();
+            config.autoHome = !config.autoHome;
+            sync();
+            clearAndInit();
+        });
+        button("/sethome", left + 236, 170, 74, () -> {
+            saveHome();
+            sync();
+            // ставить дім там, де зараз стоїть вибраний бот
+            BoryaControlClient.send("command", config.homeCommand.replaceFirst("^home", "sethome"));
+        });
         field("raw", left, 146, 228, "").setPlaceholder(Text.literal("#команда Baritone"));
         button("Надіслати", left + 232, 146, 78, () -> send("raw", "raw"));
+    }
+
+    private void saveHome() {
+        String home = value("home").replaceFirst("^/", "");
+        if (!home.isEmpty()) BoryaControlClient.config.homeCommand = home;
     }
 
     private void saveSell() {

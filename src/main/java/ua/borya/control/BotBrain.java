@@ -60,6 +60,7 @@ final class BotBrain {
     private Vec3d rally;
     private long rallyUntil;
     private long stillUntil;
+    private long homeAt = -10_000;
     private long helpAt = -10_000;
     private long chatAt = -10_000;
     private boolean surrounded;
@@ -171,6 +172,11 @@ final class BotBrain {
             config.digZones.clear();
             for (JsonElement zone : message.getAsJsonArray("digZones")) config.digZones.add(zone.getAsString());
             config.digOnly = message.get("digOnly").getAsBoolean();
+        }
+        if (message.has("autoHome")) {
+            config.autoHome = message.get("autoHome").getAsBoolean();
+            String home = message.get("homeCommand").getAsString().replaceFirst("^/", "").strip();
+            if (!home.isEmpty() && !home.matches("(?i)(l|log|login|reg|register)( .*)?")) config.homeCommand = home;
         }
         config.noBreak.clear();
         for (JsonElement claim : message.getAsJsonArray("noBreak")) config.noBreak.add(claim.getAsString());
@@ -596,6 +602,18 @@ final class BotBrain {
                 && client.getNetworkHandler().getPlayerListEntry(line.group(1)) != null;
     }
 
+    /** Зупиняє все й телепортує додому; false, якщо щойно вже пробував. */
+    private boolean goHome(MinecraftClient client, String why) {
+        if (tick - homeAt < 600) return false;
+        homeAt = tick;
+        // після телепорту старе завдання не продовжуємо: інакше копав би біля бази
+        stop();
+        stillUntil = tick + 160;
+        client.player.networkHandler.sendChatCommand(config.homeCommand);
+        tell(client, why + ", телепортуюсь /" + config.homeCommand);
+        return true;
+    }
+
     private boolean riding(MinecraftClient client) {
         ClientPlayerEntity self = client.player;
         if (manual || paused || self == null || client.world == null || tick < stillUntil) return false;
@@ -852,9 +870,10 @@ final class BotBrain {
         boolean protect = lower.matches("(?s).*(защити меня|захисти мене).*");
         boolean come = lower.matches("(?s).*(тпа ко мне|тпа до мене|тп ко мне|тп до мене|боря ко мне|боря до мене).*");
         boolean halt = lower.matches("(?s).*(боря стоп|бори стоп|борі стоп).*");
+        boolean homeward = lower.matches("(?s).*(боря додому|боря домой|боря хом).*");
         boolean sit = lower.matches("(?s).*(боря сідай|боря сядай|боря садись).*");
         boolean off = lower.matches("(?s).*(боря злізь|боря злазь|боря слезь).*");
-        if (!protect && !come && !halt && !sit && !off && wanted == null) return;
+        if (!protect && !come && !halt && !sit && !off && !homeward && wanted == null) return;
         if (sender == null) {
             // серверний чат без автора: відправник - нік, що стоїть у рядку першим
             int first = Integer.MAX_VALUE;
@@ -871,6 +890,11 @@ final class BotBrain {
         owner = config.owner;
         if (!sender.equalsIgnoreCase(config.owner) && !config.isTeammate(sender)) return;
         chatAt = tick;
+        if (homeward) {
+            homeAt = -10_000;
+            goHome(client, "Наказ із чату");
+            return;
+        }
         if (sit || off) {
             ride.mount(sit);
             return;
@@ -1268,6 +1292,11 @@ final class BotBrain {
         if (deadTicks > 0 && diedProtecting) {
             diedProtecting = false;
             tpa(client, target);
+        } else if (deadTicks > 0 && config.autoHome) {
+            homeAt = -10_000;
+            deadTicks = 0;
+            goHome(client, "Відродився");
+            return;
         }
         deadTicks = 0;
         if (self.isInLava() && escapeLava(client, self)) return;
@@ -1327,6 +1356,7 @@ final class BotBrain {
         boolean supplies = hasHealing(self);
         if (!retreating && (threatened && (health <= config.retreatHp && !supplies || health <= 4 && !totem
                 || hopeless && health <= 12 && !totem))) {
+            if (config.autoHome && goHome(client, "Мало HP (" + Math.round(health) + ")")) return;
             retreating = true;
             interrupt(client);
             warn(client, "У мене мало HP (" + Math.round(health) + "), небезпека! Не можу продовжувати, відступаю. Бережися!");
@@ -1714,11 +1744,13 @@ final class BotBrain {
         if (chore == null && resumeCommand.startsWith("mine ") && self.getInventory().getEmptySlot() < 0
                 && tick >= storeAt) {
             storeAt = tick + 2400;
+            if (config.autoHome) goHome(client, "Інвентар повний");
             BaritoneBridge.execute("stop");
             lastPath = "";
             chore = new Chores(Chores.Kind.STORE, config, this::path, text -> announce(client, "loot", text));
         }
         if (chore != null) {
+            if (tick < stillUntil) return;
             chore.tick(client);
             if (chore.done()) {
                 chore = null;

@@ -373,6 +373,8 @@ public final class BoryaControlClient implements ClientModInitializer {
         message.add("chests", GSON.toJsonTree(config.chests));
         message.add("digZones", GSON.toJsonTree(config.digZones));
         message.addProperty("digOnly", config.digOnly);
+        message.addProperty("autoHome", config.autoHome);
+        message.addProperty("homeCommand", config.homeCommand);
         message.addProperty("regionCheck", config.regionCheck);
         message.addProperty("weapon", config.weapon);
         message.add("noBreak", GSON.toJsonTree(config.noBreak));
