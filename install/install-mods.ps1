@@ -13,7 +13,7 @@ function Save-Mod($url, $name) {
     Write-Host "OK  $name"
 }
 
-foreach ($slug in 'fabric-api','malilib','litematica','sodium','lithium','dynamic-fps','ferrite-core','entityculling') {
+foreach ($slug in 'fabric-api','malilib','litematica','sodium','lithium','ferrite-core','entityculling') {
     try {
         $api = "https://api.modrinth.com/v2/project/$slug/version?game_versions=%5B%22$mc%22%5D&loaders=%5B%22fabric%22%5D"
         $versions = Invoke-RestMethod -Uri $api -Headers $ua
@@ -33,4 +33,4 @@ try {
 
 if ($failed) { Write-Host "Not installed: $($failed -join ', ')" } else { Write-Host 'All mods installed.' }
 Write-Host "Folder: $mods"
-Write-Host 'Put borya-control-4.8.0.jar into the same folder.'
+Write-Host 'Put borya-control-5.13.0.jar into the same folder.'

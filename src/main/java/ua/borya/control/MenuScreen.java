@@ -14,7 +14,9 @@ import java.util.Map;
 
 /** Головне меню з вкладками. */
 final class MenuScreen extends Screen {
-    private static final String[] TABS = {"Головна", "Бій", "Робота", "Будова", "Налаштування"};
+    private static final String[] TABS = {"Боти", "Бій", "Робота", "Будова", "Гравці", "Налаштування"};
+    private static final int TAB_WIDTH = 72;
+    private final ButtonWidget[] tabs = new ButtonWidget[TABS.length];
     private static final int ROWS = 4;
     private static int tab;
     private static int page;
@@ -30,14 +32,20 @@ final class MenuScreen extends Screen {
 
     @Override
     protected void init() {
-        int left = width / 2 - 155;
+        // вкладки стовпчиком зліва, вміст праворуч
+        int left = width / 2 - 116;
         for (int i = 0; i < TABS.length; i++) {
             int index = i;
-            ButtonWidget button = button(TABS[i], left + i * 62, 16, 61, () -> {
+            tabs[i] = button(TABS[i], left - TAB_WIDTH - 6, 40 + i * 22, TAB_WIDTH, () -> {
+                // гравці та клани мають власний екран із пошуком
+                if (index == 4) {
+                    client.setScreen(new PlayersScreen(this));
+                    return;
+                }
                 tab = index;
                 clearAndInit();
             });
-            button.active = tab != i;
+            tabs[i].active = tab != i;
         }
         players[0] = null;
         switch (tab) {
@@ -380,10 +388,18 @@ final class MenuScreen extends Screen {
 
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+        // вкладка під мишкою більшає
+        for (ButtonWidget button : tabs) {
+            boolean over = button.active && mouseX >= button.getRight() - TAB_WIDTH && mouseX < button.getRight()
+                    && mouseY >= button.getY() && mouseY < button.getY() + button.getHeight();
+            int wanted = over ? TAB_WIDTH + 10 : TAB_WIDTH;
+            button.setX(button.getRight() - wanted);
+            button.setWidth(wanted);
+        }
         super.render(context, mouseX, mouseY, delta);
         context.drawCenteredTextWithShadow(textRenderer, status(), width / 2, 4, 0xFF55FF55);
         context.drawCenteredTextWithShadow(textRenderer, BoryaControlClient.lastMessage, width / 2, 198, 0xFFFFFF55);
-        if (tab == 4) {
+        if (tab == 5) {
             context.drawCenteredTextWithShadow(textRenderer, "Про що бот пише вам у /msg:", width / 2, 40, 0xFFFFFFFF);
         }
     }
