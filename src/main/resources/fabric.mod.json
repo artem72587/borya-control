@@ -8,7 +8,11 @@
   "entrypoints": {
     "client": [
       "ua.borya.control.BoryaControlClient",
-      "ua.borya.control.MineCycle"
+      "ua.borya.control.MineCycle",
+      "ua.borya.control.PearlChase",
+      "ua.borya.control.LavaTrap",
+      "ua.borya.control.HelpCall",
+      "ua.borya.control.CrouchHook"
     ]
   },
   "depends": {

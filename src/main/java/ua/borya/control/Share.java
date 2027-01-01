@@ -4,11 +4,14 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.entity.EquipmentSlot;
+import net.minecraft.entity.effect.StatusEffect;
+import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.item.ArrowItem;
 import net.minecraft.item.BowItem;
 import net.minecraft.item.CrossbowItem;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
+import net.minecraft.registry.entry.RegistryEntry;
 import net.minecraft.registry.tag.ItemTags;
 import net.minecraft.screen.slot.SlotActionType;
 
@@ -27,11 +30,26 @@ final class Share {
             new Kind("food", Share::food, 6, 12, 8),
             new Kind("totem", s -> s.isOf(Items.TOTEM_OF_UNDYING), 1, 1, 1),
             new Kind("gapple", s -> s.isOf(Items.GOLDEN_APPLE), 1, 3, 2),
+            new Kind("heal", potion(StatusEffects.INSTANT_HEALTH), 1, 4, 2),
+            new Kind("strength", potion(StatusEffects.STRENGTH), 1, 2, 1),
+            new Kind("speed", potion(StatusEffects.SPEED), 1, 2, 1),
             new Kind("arrow", s -> s.getItem() instanceof ArrowItem, 8, 32, 16),
             new Kind("sword", s -> s.isIn(ItemTags.SWORDS), 1, 1, 1),
             new Kind("shield", s -> s.isOf(Items.SHIELD), 1, 1, 1),
             armor("head", EquipmentSlot.HEAD), armor("chest", EquipmentSlot.CHEST),
             armor("legs", EquipmentSlot.LEGS), armor("feet", EquipmentSlot.FEET));
+
+    private static Predicate<ItemStack> potion(RegistryEntry<StatusEffect> wanted) {
+        return s -> {
+            if (!s.isOf(Items.POTION) && !s.isOf(Items.SPLASH_POTION)) return false;
+            var contents = s.get(DataComponentTypes.POTION_CONTENTS);
+            if (contents == null) return false;
+            for (var effect : contents.getEffects()) {
+                if (effect.getEffectType().equals(wanted)) return true;
+            }
+            return false;
+        };
+    }
 
     private static Kind armor(String name, EquipmentSlot slot) {
         return new Kind(name, s -> {
