@@ -163,7 +163,7 @@ final class MenuScreen extends Screen {
         field("craft.count", left + 196, 100, 40, "64");
         button("Зробити", left + 239, 100, 71, () -> order("make", "craft", "craft.count"));
 
-        grid(left, 124,
+        grid(left, 118,
                 "Добути (без кінця)", (Runnable) () -> client.setScreen(new ItemPickerScreen(this, true, id -> {
                     String mined = id.replace("minecraft:", "");
                     // руда буває і в глибинному сланці
@@ -180,12 +180,18 @@ final class MenuScreen extends Screen {
                 "Зілля", (Runnable) () -> client.setScreen(new BrewScreen(this)),
                 "Ресурси", (Runnable) () -> client.setScreen(new ResourceScreen(this)),
                 "Розклад", (Runnable) () -> client.setScreen(new ScheduleScreen(this)));
+        button("Алмази", left, 172, 60, () -> BoryaControlClient.send("mine", "diamond_ore deepslate_diamond_ore"));
+        button("Залізо", left + 62, 172, 60, () -> BoryaControlClient.send("mine", "iron_ore deepslate_iron_ore"));
+        button("Незерит", left + 124, 172, 60, () -> BoryaControlClient.send("mine", "ancient_debris"));
+        button("Тунель", left + 186, 172, 50, () -> BoryaControlClient.send("tunnel", ""));
+        button("Дослідження", left + 238, 172, 72, () -> BoryaControlClient.send("explore", ""));
     }
 
     private void build(int left) {
         Config config = BoryaControlClient.config;
         field("schematic", left, 40, 200, "").setPlaceholder(Text.literal("назва схеми"));
-        button("Будувати тут", left + 204, 40, 106, () -> {
+        button("За назвою", left + 259, 40, 51, () -> send("build", "schematic"));
+        button("Тут", left + 204, 40, 53, () -> {
             String file = value("schematic");
             if (file.isEmpty() || file.contains(" ") || client.player == null) {
                 BoryaControlClient.lastMessage = "Впишіть назву схеми без пробілів";
@@ -287,7 +293,7 @@ final class MenuScreen extends Screen {
     /** Три кнопки в рядок: пари "напис, дія". */
     private void grid(int left, int top, Object... items) {
         for (int i = 0; i * 2 < items.length; i++) {
-            button((String) items[i * 2], left + i % 3 * 104, top + i / 3 * 22, 102, (Runnable) items[i * 2 + 1]);
+            button((String) items[i * 2], left + i % 3 * 104, top + i / 3 * 18, 102, (Runnable) items[i * 2 + 1]);
         }
     }
 
